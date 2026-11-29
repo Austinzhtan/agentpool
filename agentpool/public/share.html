@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agentpool · 本机多开与云端 Agent 直连协同中控台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f7f6f2;
+      --surface: #ffffff;
+      --surface-subtle: #f1efe9;
+      --surface-hover: #eae7df;
+      --surface-selected: #e6f4f1;
+      --border: #dedbd2;
+      --border-strong: #c5c0b4;
+      --ink: #161614;
+      --muted: #57534e;
+      --accent: #0f766e;
+      --accent-hover: #115e59;
+      --accent-soft: #e6f4f1;
+      --accent-border: #99d5cc;
+      --ok: #15803d;
+      --ok-bg: #eefbf3;
+      --ok-border: #a7e3be;
+      --warn: #b45309;
+      --warn-bg: #fef8eb;
+      --warn-border: #f3d08a;
+      --code-bg: #18181b;
+      --code-ink: #f4f4f5;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-sm: 4px;
+      --radius-md: 6px;
+      --radius-lg: 8px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow-x: clip;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    :is(button, a, input, select, textarea):focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.001ms !important;
+        animation-duration: 0.001ms !important;
+      }
+      html { scroll-behavior: auto; }
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: var(--surface-subtle);
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+    }
+
+    .topnav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .nav-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; color: var(--ink); letter-spacing: -0.01em; }
+    .nav-dot { width: 9px; height: 9px; border-radius: var(--radius-sm); background: var(--accent); }
+    .nav-sub { font-weight: 400; color: var(--muted); font-size: 13px; }
+    .nav-links { display: flex; gap: 4px; flex-wrap: wrap; }
+    .nav-links a {
+      color: var(--muted);
+      padding: 5px 10px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background-color 0.15s, color 0.15s;
+    }
+    .nav-links a:hover { background: var(--surface-hover); color: var(--ink); text-decoration: none; }
+    .nav-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .status-pill {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 6px 12px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .btn:hover { background: var(--surface-hover); text-decoration: none; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+    .container { max-width: 1120px; margin: 24px auto; padding: 0 20px 60px; }
+    .section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 24px 28px; margin-bottom: 20px; }
+    .section h2 { margin: 0 0 12px; font-size: 20px; font-weight: 700; padding-bottom: 10px; border-bottom: 1px solid var(--border); letter-spacing: -0.01em; }
+    .section h3 { margin: 18px 0 8px; font-size: 15px; font-weight: 600; }
+    .muted { color: var(--muted); }
+
+    .hero-title { margin: 0 0 8px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+    .hero-lead { font-size: 16px; color: var(--muted); margin: 0 0 16px; }
+    .three-pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 16px 0 18px; }
+    .pillar-card { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; }
+    .pillar-card h3 { margin: 0 0 6px; font-size: 15px; color: var(--accent); }
+    .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+    .table-wrap { overflow-x: auto; margin-top: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 9px 12px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { background: var(--surface-subtle); font-weight: 600; color: var(--ink); }
+    tr:hover td { background: var(--surface-hover); }
+
+    .diagram-box { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; margin: 14px 0; overflow-x: auto; }
+    .diagram-box svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+
+    .cockpit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 14px; }
+    .cockpit-card { background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; }
+    .cockpit-card.active { background: var(--surface-selected); border-color: var(--accent-border); }
+    .cockpit-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 6px; }
+
+    .tag { display: inline-block; padding: 2px 7px; border-radius: var(--radius-sm); font-size: 11px; font-weight: 600; border: 1px solid transparent; }
+    .tag-accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .tag-green { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-border); }
+    .tag-amber { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+
+    .prompt-hero { background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-lg); padding: 16px 18px; margin-bottom: 16px; }
+    .prompt-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .prompt-area { width: 100%; min-height: 116px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 12.5px; background: var(--surface); color: var(--ink); resize: vertical; }
+
+    .bundle-grid { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; margin-top: 14px; }
+    @media (max-width: 780px) { .bundle-grid { grid-template-columns: minmax(0, 1fr); } }
+    .bundle-tree { background: var(--surface-subtle); border-right: 1px solid var(--border); padding: 10px; }
+    .bundle-file { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 12.5px; cursor: pointer; margin-bottom: 4px; transition: background-color 0.15s; }
+    .bundle-file:hover { background: var(--surface-hover); }
+    .bundle-file.active { background: var(--surface); border: 1px solid var(--accent); color: var(--accent); font-weight: 600; }
+    .bundle-view { background: var(--code-bg); color: var(--code-ink); padding: 14px 16px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-x: auto; margin: 0; }
+
+    pre.cli-block { background: var(--code-bg); color: var(--code-ink); padding: 12px 14px; border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 12.5px; overflow-x: auto; margin: 8px 0; }
+    .footer { text-align: center; color: var(--muted); font-size: 12.5px; padding-top: 12px; }
+  </style>
+</head>
+<body>
+
+  <header class="topnav">
+    <div class="nav-brand">
+      <span class="nav-dot"></span>
+      <span>agentpool</span>
+      <span class="nav-sub">本机多开与云端 Agent 直连协同中控台</span>
+    </div>
+    <nav class="nav-links">
+      <a href="#local-mechanism">1. 本机协作机制</a>
+      <a href="#remote-mechanism">2. 他机云端协同</a>
+      <a href="#direct-output">3. 直连与迁移</a>
+      <a href="#quickstart">第一推荐：提示词跑通</a>
+    </nav>
+    <div class="nav-right">
+      <span class="status-pill">Node ≥ 22.13 · 零依赖 · 零收费纯 Token</span>
+      <a href="./" class="btn btn-primary btn-sm">进入实时主控台</a>
+      <a href="./collab.html" class="btn btn-sm">纯净跨机协作台</a>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <section class="section">
+      <h1 class="hero-title">agentpool</h1>
+      <p class="hero-lead">零第三方依赖、零收费的纯 Token 多 Agent 协同中控台——让本机多开 Agent 与远端他机 Agent 通过 SHA-256 指针与内网穿透直连协作。</p>
+
+      <div class="three-pillars">
+        <div class="pillar-card">
+          <h3>一、本机 Agent 协作的运行机制</h3>
+          <div class="muted">自动探测本机 10 类 AI 工具，并配合 <strong>Cockpit Tools</strong> 实现同平台多账号并发多开；本机内部分为「仅本机协同 / 双向 / 用于他机」三种角色，按输入/输出 Token 精度免费协同。</div>
+        </div>
+        <div class="pillar-card">
+          <h3>二、本机与他机云端 Agent 的协同机制</h3>
+          <div class="muted">通过 Cloudflare Tunnel 零服务器内网穿透直连他机；他机接入后自动刷新本机 HTML 识别，本机以「他机输出 Min/Max ⇄ 本机输入 Min/Max」镜像约束协同，并保留本机子集任务核验全流程。</div>
+        </div>
+        <div class="pillar-card">
+          <h3>三、直连协同与直连输出的特殊方式</h3>
+          <div class="muted">主控通过 MCP（10 工具）或零命令行提示词直连中控台；正文不进对话，仅直连输出 ~2 KB SHA-256 脱敏指针信封与 HMAC 限时签名 URL，并支持 <code>.agentpool/</code> 统一文件夹无损迁移主控。</div>
+        </div>
+      </div>
+
+      <div class="hero-actions">
+        <a href="./" class="btn btn-primary">打开实时中控台 (./)</a>
+        <a href="./collab.html" class="btn">打开纯净跨机协作台 (./collab.html)</a>
+        <a href="#quickstart" class="btn">直接复制提示词一键部署 ↓</a>
+      </div>
+    </section>
+
+    <section id="local-mechanism" class="section">
+      <h2>一、本机 Agent 协作的运行机制（含 Cockpit Tools 同平台多开）</h2>
+      <p class="muted">本机中控台启动后自动扫描已安装的 AI 编程工具（Antigravity、Claude Code、OpenAI Codex、WorkBuddy、Cursor、Windsurf 等），并允许通过 <strong>Cockpit Tools</strong> 在同一台机器上同时开启同一平台的多个独立账号实例，全部同步到「具体任务执行页」。</p>
+      <div class="cockpit-grid">
+        <div class="cockpit-card active">
+          <div class="cockpit-head"><span>实例 #1 · 本机主控</span><span class="tag tag-accent">Conductor</span></div>
+          <div class="muted">负责需求拆解、保留本机子集校验任务，并对所有产出执行 SHA-256 验收回流。</div>
+        </div>
+        <div class="cockpit-card">
+          <div class="cockpit-head"><span>实例 #2 · 本机研发</span><span class="tag tag-green">仅本机协同</span></div>
+          <div class="muted">Cockpit Tools 独立配置目录多开，专注核心代码重构，输入/输出 Token 精度独立可控。</div>
+        </div>
+        <div class="cockpit-card">
+          <div class="cockpit-head"><span>实例 #3 · 联合调度</span><span class="tag tag-accent">本机与他机双向</span></div>
+          <div class="muted">既可响应本机子任务，也能在需要时承接或转交他机跨机协同任务。</div>
+        </div>
+        <div class="cockpit-card">
+          <div class="cockpit-head"><span>实例 #4 · 专供他机</span><span class="tag tag-amber">用于他机</span></div>
+          <div class="muted">专门开放给远端朋友/他机节点通过内网穿透调用，由本机机主设置输出 Max 上限。</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="remote-mechanism" class="section">
+      <h2>二、本机与他机云端 Agent 的协同机制（核心闭环）</h2>
+      <p class="muted"><strong>agentpool</strong> 专为跨机器、跨网络的他机 Agent 协同而设计：无需购买公网服务器，本机通过 Cloudflare Tunnel 暴露加密 HTTPS 入口，他机接入后本机 HTML 自动刷新识别，并采用「<strong>他机输出 Min/Max ⇄ 本机输入 Min/Max</strong>」镜像阈值控制。</p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 980 175" width="980" height="175" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, sans-serif">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e"/>
+            </marker>
+            <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#b45309"/>
+            </marker>
+          </defs>
+
+          <rect x="12" y="20" width="170" height="84" rx="6" fill="#ffffff" stroke="#c5c0b4" stroke-width="1.2"/>
+          <text x="24" y="42" font-size="11" font-weight="700" fill="#0f766e">01 脱敏登记指针</text>
+          <text x="24" y="63" font-size="13" font-weight="600" fill="#161614">本机主控派单</text>
+          <text x="24" y="83" font-size="11.5" fill="#57534e">留本机子集 + 签发指针</text>
+
+          <line x1="182" y1="62" x2="210" y2="62" stroke="#57534e" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+          <rect x="212" y="20" width="170" height="84" rx="6" fill="#e6f4f1" stroke="#0f766e" stroke-width="1.2"/>
+          <text x="224" y="42" font-size="11" font-weight="700" fill="#0f766e">02 内网穿透直连</text>
+          <text x="224" y="63" font-size="13" font-weight="600" fill="#161614">Cloudflare Tunnel</text>
+          <text x="224" y="83" font-size="11.5" fill="#115e59">自动识别并刷新他机节点</text>
+
+          <line x1="382" y1="62" x2="410" y2="62" stroke="#57534e" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+          <rect x="412" y="20" width="170" height="84" rx="6" fill="#ffffff" stroke="#c5c0b4" stroke-width="1.2"/>
+          <text x="424" y="42" font-size="11" font-weight="700" fill="#0f766e">03 他机领单执行</text>
+          <text x="424" y="63" font-size="13" font-weight="600" fill="#161614">Claim &amp; SHA-256</text>
+          <text x="424" y="83" font-size="11.5" fill="#57534e">校验 inputSha256 后执行</text>
+
+          <line x1="582" y1="62" x2="610" y2="62" stroke="#57534e" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+          <rect x="612" y="20" width="170" height="84" rx="6" fill="#ffffff" stroke="#c5c0b4" stroke-width="1.2"/>
+          <text x="624" y="42" font-size="11" font-weight="700" fill="#0f766e">04 直连输出回传</text>
+          <text x="624" y="63" font-size="13" font-weight="600" fill="#161614">Submit Pointer</text>
+          <text x="624" y="83" font-size="11.5" fill="#57534e">回传产物指针 (Token 计)</text>
+
+          <line x1="782" y1="62" x2="810" y2="62" stroke="#57534e" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+          <rect x="812" y="20" width="156" height="84" rx="6" fill="#fef8eb" stroke="#b45309" stroke-width="1.6"/>
+          <text x="824" y="42" font-size="11" font-weight="700" fill="#b45309">05 本机子集验收</text>
+          <text x="824" y="63" font-size="13" font-weight="700" fill="#161614">Verified 回流</text>
+          <text x="824" y="83" font-size="11.5" fill="#57534e">核验 SHA-256 一致</text>
+
+          <path d="M 697 104 L 697 142 L 297 142 L 297 108" fill="none" stroke="#b45309" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arrow-amber)"/>
+          <rect x="378" y="129" width="235" height="24" rx="4" fill="#fef8eb" stroke="#f3d08a"/>
+          <text x="495" y="145" text-anchor="middle" font-size="11.5" fill="#b45309">他机退出 / 断点接力 → 保存 Checkpoint 重新派发</text>
+        </svg>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>协同视角</th>
+              <th>显示的 Min / Max 含义</th>
+              <th>说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>本机视角（本机 HTML 控制台）</strong></td>
+              <td>他机「输出最小值 / 输出最大值」</td>
+              <td>控制他机每次回传产物的 Token 精度范围，对应本机接收的输入范围</td>
+            </tr>
+            <tr>
+              <td><strong>他机视角（对方机器控制台）</strong></td>
+              <td>本机「输入最小值 / 输入最大值」</td>
+              <td>两台机器间通过纯 Token 精度对齐，中间无任何收费或抽成，由双方机主直接沟通</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="direct-output" class="section">
+      <h2>三、直连协同机制与直连输出的特殊方式</h2>
+      <ul>
+        <li><strong>对话直连 &amp; MCP 10 工具</strong>：主控 Agent 可通过标准 MCP stdio（<code>src/mcp.mjs</code>）或「新建协同任务」生成的专用提示词直接在对话中发起协同，无需人工敲命令。</li>
+        <li><strong>直连输出（指针信封代替大文本）</strong>：<code>sanitize.mjs</code> 自动剔除 <code>.env</code>、私钥、<code>sk-</code>、<code>AIza</code>、<code>ghp_</code> 等密钥后，正文存入 <code>data/blobs/&lt;sha256&gt;</code>，节点之间仅直连输出 ~2 KB 指针信封与 <code>HMAC-SHA256</code> 限时签名 URL。</li>
+        <li><strong><code>.agentpool/</code> 统一文件夹主控迁移</strong>：更换主控 Agent 时，新主控只需读取项目根目录下的 <code>.agentpool/</code> 即可无缝接管全部记忆与断点：</li>
+      </ul>
+
+      <div class="bundle-grid">
+        <div class="bundle-tree" id="bundle-tree"></div>
+        <pre class="bundle-view" id="bundle-view"></pre>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section">
+      <h2>跑通方式</h2>
+
+      <div class="prompt-hero">
+        <div class="prompt-head">
+          <strong>⭐ 第一推荐：直接复制以下提示词给你的本机 AI Agent（引用 GitHub 项目一键本地部署）</strong>
+          <button class="btn btn-primary btn-sm" onclick="copyDeployPrompt(this)">复制一键部署提示词</button>
+        </div>
+        <textarea id="deploy-prompt" class="prompt-area" readonly>请帮我基于 GitHub 开源项目 agentpool (https://github.com/<你的用户名>/agentpool) 完成本地部署与启动：
+1. 检查本机 Node.js 版本（需 >= 22.13.0，使用内置 node:sqlite，无需 npm install）；
+2. 将仓库克隆或下载到本地工作目录，运行 `node test/smoke.mjs` 验证全链路通过；
+3. 启动中控台服务 `node src/server.mjs`，并打开自带 HTML 控制台（主页 / 与跨机协作台 /collab.html）；
+4. 如需跨机协同，引导我运行 `scripts/start-tunnel.ps1`（Windows）或 `scripts/start-tunnel.sh`（Mac/Linux）开启 Cloudflare Tunnel，并把生成的提示词发给他机 Agent 接入。</textarea>
+      </div>
+
+      <h3>其他平台服务方式</h3>
+      <pre class="cli-block"># 1. 本地直接启动（零 npm install，Node.js >= 22.13）
+node src/server.mjs
+
+# 2. Docker 一键部署（持久化 ./data 与 ./.agentpool）
+docker compose up -d --build
+
+# 3. 主控迁移 CLI（导出 / 校验 / 接管）
+node src/migrate.mjs export --dir ./.agentpool --next-conductor "Claude Code"
+node src/migrate.mjs verify --dir ./.agentpool
+node src/migrate.mjs import --dir ./.agentpool --conductor claude</pre>
+    </section>
+
+    <div class="footer">
+      agentpool · MIT License · <a href="./">实时主控台</a> · <a href="./collab.html">纯净跨机协作台</a>
+    </div>
+  </main>
+
+  <script>
+    function copyDeployPrompt(btn) {
+      const box = document.getElementById('deploy-prompt');
+      box.select();
+      navigator.clipboard?.writeText(box.value).catch(() => {});
+      const old = btn.textContent;
+      btn.textContent = '✓ 已复制提示词';
+      setTimeout(() => { btn.textContent = old; }, 1400);
+    }
+
+    const BUNDLE_FILES = [
+      {
+        name: 'HANDOFF.md',
+        badge: '第一入口',
+        content: `# sample-project · 主控台交接入口 (HANDOFF)\n\n## 新主控 3 步无缝接管协议\n1. 读取 .agentpool/HANDOFF.md、MEMORY.md、RULES.json 与 STATE.json；\n2. 调用 MCP pool_import_bundle（或 POST /api/conductor/bundle/import）校验 Blobs 并恢复状态；\n3. 从 checkpoints/CP-*.json 继续推进未完成任务。`
+      },
+      {
+        name: 'MEMORY.md',
+        badge: '长期记忆',
+        content: `# sample-project · 结构化长期记忆 (MEMORY)\n\n## 协同原则\n- 本机多 Agent（含 Cockpit Tools 多开）免费协同优先\n- 仅传 ~2 KB SHA-256 脱敏指针信封\n\n<!-- USER_MEMORY_START -->\n- 人工沉淀经验区在后续导出时会自动保留，不会被覆盖。\n<!-- USER_MEMORY_END -->`
+      },
+      {
+        name: 'STATE.json',
+        badge: '状态快照',
+        content: `{\n  "schemaVersion": "1.0",\n  "project": "sample-project",\n  "conductor": { "agentId": "agy", "agentName": "Google Antigravity" },\n  "agents": [ ... ],\n  "tasks": [ ... ],\n  "collabNodes": [ ... ],\n  "blobs": [ { "sha256": "d4ba185c...", "bytes": 172, "path": "blobs/d4ba185c..." } ]\n}`
+      },
+      {
+        name: 'RULES.json',
+        badge: '策略契约',
+        content: `{\n  "mode_policy": "本机多 Agent（含 Cockpit Tools 同平台多开多号）免费协同优先，并支持直连他机 Agent 跨机协作；无任何收费结算。",\n  "agent_roles": ["仅本机协同", "本机与他机双向（用于本机+用于他机）", "用于他机"]\n}`
+      },
+      {
+        name: 'checkpoints/CP-8841.json',
+        badge: '断点恢复',
+        content: `{\n  "checkpointId": "CP-8841",\n  "taskId": "t1",\n  "status": "running",\n  "artifactSha256": "d4ba185c171a68f959e2add1fd12fb10e2a52079b673b5f8109d5afb8c7be334",\n  "resumeHint": "从断点 CP-8841 接管任务，直接读取 blobs/d4ba185c... 继续执行。"\n}`
+      },
+      {
+        name: 'blobs/<sha256>',
+        badge: '脱敏正文',
+        content: `# 任务上下文指针示例 (CP-8841)\n- 目标: 批量巡检落地页结构化元数据\n- 出站脱敏状态: 已剔除敏感凭证 ([REDACTED])\n- 导入校验: 强制重算 SHA-256，防篡改`
+      }
+    ];
+
+    function renderBundleTree(activeIdx = 0) {
+      document.getElementById('bundle-tree').innerHTML = BUNDLE_FILES.map((f, idx) => `
+        <div class="bundle-file ${idx === activeIdx ? 'active' : ''}" onclick="renderBundleTree(${idx})">
+          <span>${f.name}</span>
+          <span class="tag tag-accent">${f.badge}</span>
+        </div>`).join('');
+      document.getElementById('bundle-view').textContent = BUNDLE_FILES[activeIdx].content;
+    }
+
+    renderBundleTree(0);
+  </script>
+</body>
+</html>

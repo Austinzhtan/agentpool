@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agentpool · 纯净跨机协作台</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    .topo-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
+    @media (max-width: 900px) { .topo-grid { grid-template-columns: minmax(0, 1fr); } }
+    .node-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 8px; font-size: 13px; }
+    .timeline { margin-top: 8px; padding: 8px 10px; background: var(--code-bg); color: var(--code-ink); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; }
+    .preview-box { margin-top: 8px; padding: 10px 12px; background: var(--ok-bg); border: 1px solid var(--ok-border); border-radius: var(--radius-md); font-size: 13px; color: var(--ok); white-space: pre-wrap; }
+    .lan-box { background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-lg); padding: 12px 16px; margin-bottom: 16px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div id="demo-banner" class="demo-banner hidden">
+    <span>⚡ <strong>GitHub Pages 静态演示模式</strong>：当前无本地 Node 后端。本地启动 <code>node src/server.mjs</code> 并配合 Cloudflare Tunnel 即可实现零服务器成本跨机协作。</span>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>agentpool · 本机 ↔ 平台 ↔ 他机 协作实测台</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="guard-badge">● 纯净协作模式（无金额/悬赏）</span>
+      <a href="./" class="btn btn-ghost btn-sm" style="text-decoration:none;">返回主中控台</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="lan-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <strong>方式一（零命令行）：一键生成对方 Agent 接入提示词（自动适配 Cloudflare Tunnel 公网地址）</strong>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <span class="muted">对方节点名称：</span>
+          <input id="remote-alias" type="text" value="朋友的Agent" class="inline-input inline-input-sm" />
+          <button id="btn-copy-remote-prompt" class="btn btn-primary btn-sm">复制接入提示词</button>
+          <span id="remote-copy-tip" class="muted hidden">已复制</span>
+        </div>
+      </div>
+      <textarea id="remote-prompt-box" class="prompt-box" readonly style="min-height:84px;"></textarea>
+      <details style="margin-top:8px;">
+        <summary class="muted" style="cursor:pointer;">方式二：终端 Worker 脚本无人值守接入命令</summary>
+        <div style="margin-top:6px;"><code>node src/remoteWorker.mjs --hub <span id="lan-url">http://127.0.0.1:4320</span> --name 他机Agent --machine PC-B</code></div>
+      </details>
+    </div>
+
+    <div class="topo-grid">
+      <div class="card" style="margin:0;">
+        <div class="card-head"><h3>1. 本机已探测 Agent</h3><span class="muted">本机内部协作</span></div>
+        <div id="local-nodes"></div>
+      </div>
+      <div class="card" style="margin:0;text-align:center;display:flex;flex-direction:column;justify-content:center;">
+        <h3 style="margin:0 0 8px;">2. 指针中枢 & Tunnel</h3>
+        <div class="muted">只传 SHA-256 指针与限时签名 URL<br/>脱敏拦截 · 租约接力 · 产物校验回传</div>
+      </div>
+      <div class="card" style="margin:0;">
+        <div class="card-head">
+          <h3>3. 他机 / 外界节点</h3>
+          <button id="btn-spawn-remote" class="btn btn-primary btn-sm">启动真实外部 Worker 进程</button>
+        </div>
+        <div id="remote-nodes"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>发起协作任务（本机协同 或 跨机调用）</h3></div>
+      <form id="collab-form" style="display:flex;flex-direction:column;gap:10px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+            <span>目标类型</span>
+            <select id="c-kind" style="padding:8px;border:1px solid var(--border);border-radius:8px;">
+              <option value="remote">他机 / 外界 Agent（跨机调用）</option>
+              <option value="local">本机其他 Agent（本机协作）</option>
+            </select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+            <span>指定目标节点</span>
+            <select id="c-target" style="padding:8px;border:1px solid var(--border);border-radius:8px;"></select>
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+            <span>任务名称</span>
+            <input id="c-title" type="text" required value="跨机协作实测：日志数据摘要生成" style="padding:8px;border:1px solid var(--border);border-radius:8px;" />
+          </label>
+        </div>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;">
+          <span>传递的资料正文（中控台将自动脱敏、计算 SHA-256 并生成签名指针）</span>
+          <textarea id="c-content" rows="2" style="padding:8px;border:1px solid var(--border);border-radius:8px;">请帮我分析今日服务访问来源分布，并输出 3 条性能优化建议。</textarea>
+        </label>
+        <div>
+          <button type="submit" class="btn btn-primary">登记指针并派发任务</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="section-head">
+      <h2>实时协作任务流与回馈验收</h2>
+      <span class="muted">每 1.5 秒自动同步 · 外部 Worker 会自动领单、校验 SHA-256 并回传结果</span>
+    </div>
+    <div id="collab-jobs" class="task-list"></div>
+  </main>
+
+  <script type="module" src="./collab.js"></script>
+</body>
+</html>

@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agentpool · 云 Agent 协同与指针中控台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="demo-banner" class="demo-banner hidden">
+    <span>⚡ <strong>GitHub Pages 静态演示模式</strong>：当前无本地 Node 后端，操作在浏览器内存模拟运行。本地运行 <code>node src/server.mjs</code> 解锁真实 SQLite WAL、MCP 与 Cloudflare Tunnel 跨机协同。</span>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>agentpool · 云 Agent 协同与指针中控台</span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="projects">项目页（中控台）</button>
+        <button class="tab-btn" data-tab="exec">具体任务执行页</button>
+        <button class="tab-btn" data-tab="features">功能一览</button>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <span class="guard-badge" id="sync-badge">● 实时同步中</span>
+      <a href="./share.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">GitHub 分享页</a>
+      <a href="./collab.html" class="btn btn-ghost btn-sm" style="text-decoration:none;">纯净跨机协作台</a>
+      <button id="btn-reset" class="btn btn-ghost btn-sm">重置演示数据</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 1. 项目页（中控台） -->
+    <section id="view-projects" class="view active">
+      <div class="kpi-grid" id="project-kpis"></div>
+
+      <div id="conductor-panel" class="card agent-console"></div>
+
+      <!-- 主控统一文件夹迁移面板 (.agentpool/) -->
+      <div id="migration-panel" class="card migration-card"></div>
+
+      <div class="section-head">
+        <div>
+          <h2>项目与自动化任务监控</h2>
+          <span class="muted">支持 ~2 KB SHA-256 指针信封、Agent 断点接力、Token 上限控制与 SHA-256 验收回流</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btn-toggle-audit" class="btn btn-ghost btn-sm">查看审计日志</button>
+          <button id="btn-open-new" class="btn btn-primary btn-sm">+ 新建协同任务</button>
+        </div>
+      </div>
+      <div id="audit-drawer" class="audit-drawer audit-card hidden"></div>
+      <div id="task-list" class="task-list"></div>
+    </section>
+
+    <!-- 2. 具体任务执行页 -->
+    <section id="view-exec" class="view">
+      <div class="card invite-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+          <strong>邀请他机 Agent 接入协同（内网穿透零命令行提示词）</strong>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="muted">他机节点名称：</span>
+            <input id="pool-remote-alias" type="text" value="朋友的Agent" class="inline-input inline-input-sm" />
+            <button id="btn-copy-pool-prompt" class="btn btn-primary btn-sm">复制接入提示词</button>
+            <span id="pool-copy-tip" class="muted hidden">已复制</span>
+          </div>
+        </div>
+        <textarea id="pool-remote-prompt" class="prompt-box" readonly style="min-height:78px;"></textarea>
+      </div>
+
+      <!-- 本机 Agent 角色与 Min/Max 配置 -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>本机 Agent 角色与 Min/Max 阈值配置</h3>
+            <p class="muted">支持 Cockpit Tools 同平台多开多号。在项目页扫描后自动同步至本表，可配置协同角色及输入最小值 / 输出最大值（K tokens）</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="save-toast" class="save-toast hidden">已保存</span>
+            <button class="btn btn-sm" onclick="window.scanAgents()">重新扫描本机 Agent</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>本机 Agent</th>
+                <th>协同角色</th>
+                <th>输入最小值 Min (K)</th>
+                <th>输出最大值 Max (K)</th>
+                <th>输入 / 输出精度与进度</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="agent-matrix-body"></tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin:10px 0 0;">角色说明：<strong>仅本机协同</strong> = 只在本机内部免费协作；<strong>本机与他机双向（用于本机+用于他机）</strong> = 可调度本机也可响应他机；<strong>用于他机</strong> = 专门承接他机跨机协作任务。</p>
+      </div>
+
+      <!-- 他机 Agent 角色与 Min/Max 配置 -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>他机 Agent 角色与 Min/Max 阈值配置（内网穿透自动识别）</h3>
+            <p class="muted">他机通过 Cloudflare Tunnel / 局域网连接本机 HTML 后自动刷新识别。注意：本机显示的「他机输出 Min/Max」在对方机器中对应「本机输入 Min/Max」</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="remote-save-toast" class="save-toast hidden">已保存</span>
+            <button class="btn btn-sm" onclick="window.spawnDemoRemote()">启动测试他机 Worker</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>他机 Agent</th>
+                <th>协同角色</th>
+                <th>输出最小值 Min (K)</th>
+                <th>输出最大值 Max (K)</th>
+                <th>输入 / 输出精度与进度（他机输出 ⇄ 本机输入）</th>
+                <th>在线状态</th>
+              </tr>
+            </thead>
+            <tbody id="remote-matrix-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 功能一览（Token 统计 + 全局参数设置） -->
+    <section id="view-features" class="view">
+      <div class="kpi-grid" id="features-kpis"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>本机 Agent Token 利用对比（输入 vs 输出 Token）</h3>
+          <span class="muted">零收费纯 Token 统计，实时同步各本机 Agent 与 Cockpit 多开实例消耗</span>
+        </div>
+        <div id="local-token-chart" class="chart-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>他机 Agent Token 利用对比（输入 vs 输出 Token）</h3>
+          <span class="muted">通过内网穿透连接的远端节点 Token 吞吐统计</span>
+        </div>
+        <div id="remote-token-chart" class="chart-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>深度参数调整（项目全局 / 主控与 Agent / 指针与安全）</h3>
+            <p class="muted">参考标准总线规范，集中调整整个项目页、主控调度、Cockpit 多开上限与指针签名策略</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="settings-toast" class="save-toast hidden">参数已保存</span>
+            <button id="btn-save-settings" class="btn btn-primary btn-sm">保存参数设置</button>
+          </div>
+        </div>
+        <div id="settings-panel" class="settings-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 新建协同任务弹窗（生成 GitHub 项目对话提示词） -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>新建协同任务（生成主控对话提示词）</h3>
+        <button id="btn-close-modal" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <form id="new-task-form" class="modal-body">
+        <label>
+          <span>任务名称</span>
+          <input type="text" id="f-title" required placeholder="例如：跨机协同完成官网 SEO 结构化巡检" />
+        </label>
+        <div class="form-row">
+          <label>
+            <span>协同目标</span>
+            <select id="f-target-kind">
+              <option value="local">本机其他 Agent 协同</option>
+              <option value="remote">他机 Agent（跨机协同）</option>
+              <option value="hybrid">本机 + 他机联合协同</option>
+            </select>
+          </label>
+          <label>
+            <span>指定首选本机 Agent（当前主控）</span>
+            <input type="text" id="f-agent" class="disabled-field" disabled readonly />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            <span>项目指针类型</span>
+            <select id="f-pointer-type">
+              <option value="SHA-256 脱敏指针 + HMAC 限时签名 URL + Checkpoint">SHA-256 脱敏指针 + HMAC 签名 URL</option>
+              <option value="Checkpoint 断点指针 + .agentpool/ 迁移包">Checkpoint 断点指针 + .agentpool/</option>
+            </select>
+          </label>
+          <label>
+            <span>Token 上限 Max (K)</span>
+            <input type="number" id="f-max" min="50" max="50000" value="1200" />
+          </label>
+        </div>
+        <label>
+          <span>项目需求与结构简述（可选，将自动写入提示词）</span>
+          <input type="text" id="f-req" placeholder="例如：读取 src/ 路由与 public/ 页面，输出优化清单并做本地子集自测" />
+        </label>
+        <label>
+          <span>自动生成的本机主控协同提示词（复制给主控 Agent 对话即可自行建单）</span>
+          <textarea id="f-generated-prompt" class="prompt-box" readonly style="min-height:135px;"></textarea>
+        </label>
+        <div class="modal-foot">
+          <button type="button" id="btn-cancel-modal" class="btn btn-ghost">取消</button>
+          <button type="button" id="btn-copy-task-prompt" class="btn btn-primary">复制提示词给主控 Agent</button>
+          <button type="submit" class="btn btn-ok">同时登记到任务看板</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

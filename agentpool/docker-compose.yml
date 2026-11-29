@@ -1,0 +1,15 @@
+services:
+  agentpool:
+    build: .
+    ports:
+      - "4320:4320"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=4320
+      - DATA_DIR=/app/data
+      - BUNDLE_DIR=/app/.agentpool
+      - SIGN_SECRET=change-me-in-production
+    volumes:
+      - ./data:/app/data
+      - ./.agentpool:/app/.agentpool
+    restart: unless-stopped
