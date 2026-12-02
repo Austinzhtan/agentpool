@@ -5,6 +5,7 @@ import { getBlobPath, verifyBlobSig } from './storage.mjs';
 import * as svc from './poolService.mjs';
 import * as collab from './collabService.mjs';
 import * as migration from './migrationService.mjs';
+import { getRelayStatus, syncRelayOnce } from './relayClient.mjs';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -208,6 +209,14 @@ export async function handleRequest(req, res) {
     }
     if (req.method === 'POST' && reqPath === '/api/chat/send') {
       return sendJson(res, 200, { ok: true, ...svc.sendChatMessage(await readBody(req)) });
+    }
+
+    if (req.method === 'GET' && reqPath === '/api/relay/status') {
+      return sendJson(res, 200, { ok: true, ...getRelayStatus() });
+    }
+    if (req.method === 'POST' && reqPath === '/api/relay/sync') {
+      await syncRelayOnce();
+      return sendJson(res, 200, { ok: true, ...getRelayStatus() });
     }
 
     // --- 纯净跨机协作实测接口 (/api/collab/*) ---

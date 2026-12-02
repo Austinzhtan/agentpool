@@ -6,6 +6,7 @@ import { db } from './db.mjs';
 import { getSettings } from './poolService.mjs';
 import { scanContent } from './sanitize.mjs';
 import { getBlobPath, putBlob, signBlobUrl } from './storage.mjs';
+import { pushJobToRelay } from './relayClient.mjs';
 
 const nowTime = () => new Date().toTimeString().slice(0, 8);
 const nowIso = () => new Date().toISOString();
@@ -138,6 +139,19 @@ export function createJob({ title, target_kind, target_node_id, from_node, conte
   db.prepare(`INSERT INTO collab_jobs (id, title, target_kind, target_node_id, from_node, input_sha256, input_url, output_sha256, output_url, output_preview, checkpoint_id, status, lease_holder, events_json, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, 'open', NULL, ?, ?, ?)`)
     .run(id, t, target_kind || 'remote', target_node_id || null, from_node || 'Google Antigravity', blob.sha256, inputUrl, cpId, JSON.stringify(events), now, now);
+
+  if ((target_kind || 'remote') === 'remote') {
+    pushJobToRelay({
+      id,
+      title: t,
+      target_kind: 'remote',
+      target_node_id: target_node_id || null,
+      from_node: from_node || 'Google Antigravity',
+      checkpoint_id: cpId,
+      input_sha256: blob.sha256,
+      content: scan.sanitizedText,
+    }).catch(() => {});
+  }
 
   return { id, title: t, checkpointId: cpId, inputSha256: blob.sha256, inputUrl, status: 'open' };
 }

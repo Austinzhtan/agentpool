@@ -87,6 +87,9 @@ export function updateSettings(partial = {}) {
     verifySha256OnImport: partial.verifySha256OnImport !== undefined ? Boolean(partial.verifySha256OnImport) : cur.verifySha256OnImport,
     autoExportBundle: partial.autoExportBundle !== undefined ? Boolean(partial.autoExportBundle) : cur.autoExportBundle,
     autoConductorSwitch: partial.autoConductorSwitch !== undefined ? Boolean(partial.autoConductorSwitch) : cur.autoConductorSwitch,
+    relayUrl: partial.relayUrl !== undefined ? String(partial.relayUrl).trim() : (cur.relayUrl || ''),
+    relayRoom: partial.relayRoom !== undefined ? String(partial.relayRoom).trim() : (cur.relayRoom || ''),
+    relaySecret: partial.relaySecret !== undefined ? String(partial.relaySecret) : (cur.relaySecret || ''),
   };
   setMeta('app_settings', next);
   addAudit('参数调整', `已更新全局协同与指针参数 (信封上限 ${next.envelopeMaxKb}KB, 签名 ${next.signTtlSec}s, 心跳超时 ${next.heartbeatTimeoutSec}s)`);
