@@ -136,7 +136,10 @@ function render() {
             <span class="pill ${t.visibility === 'implicit' ? 'pill-imp' : 'pill-exp'}">${t.visibility === 'implicit' ? '隐性' : '显性'}</span>
             <strong>${esc(t.title)}</strong>
           </div>
-          <span class="pill ${t.status === 'done' ? 'pill-done' : 'pill-run'}">${t.status === 'done' ? '完成' : t.status === 'paused' ? '暂停' : '执行中'}</span>
+          <div style="display:flex;align-items:center;gap:4px;">
+            <button class="tbtn" style="padding:2px 6px;font-size:11px;" onclick="event.stopPropagation(); window.openAssignModal('${t.id}')">🚀 派发</button>
+            <span class="pill ${t.status === 'done' ? 'pill-done' : 'pill-run'}">${t.status === 'done' ? '完成' : t.status === 'paused' ? '暂停' : '执行中'}</span>
+          </div>
         </div>`;
       }).join('') : '<div class="muted" style="text-align:center;padding:18px 0;">当前暂无协同任务，点击顶部「+ 派发任务」开始</div>'}
     </div>`;
@@ -247,6 +250,7 @@ function renderTaskDrawer(id) {
   document.getElementById('td-body').innerHTML = `
     ${t.gate?.pending ? `<div class="gate-banner"><div><strong>❗ Decision Gate：</strong>${esc(t.gate.reason)}</div><div style="display:flex;gap:6px;"><button class="tbtn tbtn-primary" onclick="window.tdGate('${t.id}','approve')">✓ 批准放行</button><button class="tbtn" onclick="window.tdGate('${t.id}','reject')">↩ 打回</button></div></div>` : ''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="tbtn tbtn-primary" onclick="window.openAssignModal('${t.id}')">🚀 派发 / 转派给 Agent</button>
       ${t.worktree ? `<span class="wt-badge">⎇ ${esc(t.worktree.branch)}</span>` : `<button class="tbtn" onclick="window.tdWorktree('${t.id}')">开辟 Worktree 隔离</button>`}
       ${t.status !== 'done' && !t.gate?.pending ? `<button class="tbtn" onclick="window.tdGate('${t.id}','request')">挂起决策门禁 (!)</button>` : ''}
       ${t.status === 'running' && t.mode === 'local' ? `<button class="tbtn tbtn-amber" onclick="window.tdOverflow('${t.id}')">转交他机协同</button>` : ''}
@@ -369,22 +373,68 @@ window.amSave = async (kind, id) => {
   await refresh();
 };
 
+function buildTargetOptionsHtml() {
+  const localOpts = (state?.agents || []).map((a) => `<option value="local|${esc(a.id)}|${esc(a.name)}">🏠 本机: ${esc(a.name)}</option>`);
+  const remoteOpts = (collab?.remoteNodes || []).map((n) => `<option value="remote|${esc(n.id)}|@${esc(n.username || '外部')}·${esc(n.name)}">🌐 他机(@${esc(n.username || '外部')}): ${esc(n.name)} [${n.status === 'online' ? '在线' : '离线'}]</option>`);
+  return [...localOpts, ...remoteOpts, '<option value="remote||任意在线他机节点">🌐 任意在线他机节点</option>'].join('');
+}
+
+window.openAssignModal = (taskId) => {
+  const t = state?.tasks?.find((x) => x.id === taskId);
+  if (!t) return;
+  showModal(`
+    <div class="card-head"><h3>🚀 派发任务给本机 / 他机 Agent</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
+    <form id="asg-form" class="modal-body">
+      <div class="muted">任务：<strong>${esc(t.title)}</strong> · 检查点 <code>${esc(t.checkpointId)}</code></div>
+      <label>选择目标 Agent
+        <select id="asg-target">${buildTargetOptionsHtml()}</select>
+      </label>
+      <label>补充指令（可选，随 SHA-256 指针一同派发）
+        <textarea id="asg-inst" rows="3" placeholder="例如：请重点核查日志中的慢查询并回传摘要..."></textarea>
+      </label>
+      <button type="submit" class="tbtn tbtn-primary">确认派发</button>
+    </form>`);
+  document.getElementById('asg-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const [targetKind, targetId, targetName] = (document.getElementById('asg-target').value || 'local||本机').split('|');
+    const instruction = document.getElementById('asg-inst').value.trim();
+    await api(`/api/tasks/${taskId}/assign`, 'POST', { targetKind, targetId, targetName, instruction });
+    window.closeAllOverlays();
+    await refresh();
+  });
+};
+
 window.openInviteModal = () => {
   const isPub = window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost';
-  const baseUrl = isPub ? window.location.origin : (collab.lanUrls?.[0] || window.location.origin);
+  const defaultBase = isPub ? window.location.origin : (collab.lanUrls?.[0] || window.location.origin);
+  const buildPrompt = (b) => `请接入 agentpool 跨机协同中枢 (${b}) 作为他机协作节点（也可直接打开 ${b}/join.html 填表）：
+1. 填写你的用户名注册上线：POST ${b}/api/collab/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
+2. 注册成功后，把专属实时协同控制台链接 ${b}/join.html?node=u-<你的用户名>-WorkBuddy 发给用户打开，实时查看任务与 Token 消耗。
+3. 领取跨机任务：POST ${b}/api/collab/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
+4. 下载签名指针校验 SHA-256 后，调用 POST ${b}/api/collab/jobs/<jobId>/submit 回传结果。`;
   showModal(`
     <div class="card-head"><h3>🌐 邀请他机 / 朋友的 Agent 接入</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
     <div class="modal-body">
-      <div class="feedback-box">把下方受邀链接发给朋友，对方打开填写<strong>用户名</strong>即可上线接单：</div>
-      <input type="text" readonly value="${baseUrl}/join.html" onclick="this.select()" />
+      <div class="gate-banner" style="flex-direction:column;align-items:flex-start;gap:4px;">
+        <strong>⚠️ 跨机连通前置检查（VPN / 虚拟网卡 / TUN 必看）</strong>
+        <div class="muted" style="color:var(--ink);">若本机开启了 Clash / Mihomo TUN 模式或 VPN 虚拟网卡，会导致国内他机（如 WorkBuddy）无法连入并出现 530 / 1033 / Connection closed。请先<strong>关闭 TUN 模式</strong>（或将 <code>cloudflared.exe</code> 加入直连绕过），再运行：<code>cloudflared tunnel --protocol http2 --url http://127.0.0.1:4320</code></div>
+      </div>
+      <label>中枢访问地址（可粘贴公网 <code>https://*.trycloudflare.com</code> 地址实时生成提示词）
+        <input id="inv-base-url" type="text" value="${esc(defaultBase)}" />
+      </label>
+      <label>他机实时协同控制台链接（发给对方浏览器打开）
+        <input id="inv-join-url" type="text" readonly value="${esc(defaultBase)}/join.html" onclick="this.select()" />
+      </label>
       <label>零命令行接入提示词（发给对方 Agent 对话框）
-        <textarea class="prompt-box" readonly>请接入协同中枢 ${baseUrl} 作为他机协作节点（也可直接打开 ${baseUrl}/join.html 填表）：
-1. 填写你的用户名注册上线：POST ${baseUrl}/api/collab/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
-2. 领取跨机任务：POST ${baseUrl}/api/collab/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
-3. 下载签名指针校验 SHA-256 后，调用 POST ${baseUrl}/api/collab/jobs/<jobId>/submit 回传结果。</textarea>
+        <textarea id="inv-prompt" class="prompt-box" readonly>${esc(buildPrompt(defaultBase))}</textarea>
       </label>
       <button class="tbtn tbtn-primary" onclick="window.spawnDemo()">启动本地测试他机 Worker</button>
     </div>`);
+  document.getElementById('inv-base-url')?.addEventListener('input', (e) => {
+    const b = (e.target.value || '').trim().replace(/\/+$/, '') || defaultBase;
+    document.getElementById('inv-join-url').value = `${b}/join.html`;
+    document.getElementById('inv-prompt').value = buildPrompt(b);
+  });
 };
 window.spawnDemo = async () => { await api('/api/collab/spawn-demo-remote', 'POST'); window.closeAllOverlays(); setTimeout(refresh, 700); };
 
@@ -394,7 +444,7 @@ document.getElementById('btn-new-task').addEventListener('click', () => {
     <form id="nt-form" class="modal-body">
       <label>任务名称<input id="nt-title" type="text" required placeholder="例如：跨机竞品数据清洗与摘要" /></label>
       <div class="form-row">
-        <label>执行节点<select id="nt-mode"><option value="remote">🌐 他机 / 朋友的 Agent</option><option value="local">🏠 本机协同</option></select></label>
+        <label>指定目标 Agent<select id="nt-target">${buildTargetOptionsHtml()}</select></label>
         <label>回馈模式<select id="nt-vis"><option value="explicit">📋 显性（回传摘要）</option><option value="implicit">🔇 隐性（静默入信箱）</option></select></label>
       </div>
       <label>Token 上限 Max (K)<input id="nt-max" type="number" value="1200" /></label>
@@ -403,9 +453,12 @@ document.getElementById('btn-new-task').addEventListener('click', () => {
     </form>`);
   document.getElementById('nt-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const [targetKind, targetId, targetName] = (document.getElementById('nt-target').value || 'local||本机').split('|');
     await api('/api/tasks/dispatch', 'POST', {
       title: document.getElementById('nt-title').value.trim(),
-      mode: document.getElementById('nt-mode').value,
+      mode: targetKind === 'remote' ? 'remote' : 'local',
+      target_node_id: targetKind === 'remote' ? (targetId || null) : null,
+      target_name: targetName || null,
       visibility: document.getElementById('nt-vis').value,
       max_k: Number(document.getElementById('nt-max').value) || 1200,
       has_sensitive: document.getElementById('nt-sens').checked,
