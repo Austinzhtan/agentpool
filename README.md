@@ -77,3 +77,8 @@ node test/smoke.mjs
 - `src/migrationService.mjs` / `src/migrate.mjs`：`.agentpool/` 统一迁移包导出/校验/导入
 - `src/mcp.mjs`：标准 MCP stdio 服务端（11 个工具）
 - `public/`：云 Agent 协同与指针中控台（`index.html`）、他机受邀待命台（`join.html`）
+- `relay/`：长期跨机中继服务端（`server.mjs` 自建 + `cloudflare-worker.js` 免费部署）
+
+## 长期跨机 Relay 中继模式（免隧道 / 固定房间码 / E2EE）
+1. 启动自建中继 `npm run relay`（默认 `4330` 端口），或在 `relay/` 目录执行 `npx wrangler deploy` 免费部署到 Cloudflare Workers。
+2. 在本机主控台「⚙ 设置」中填入 **Relay 中继地址**、**固定房间码** 与可选 **E2EE 密钥**，保存后即可长期双向出站同步，无需临时隧道。
