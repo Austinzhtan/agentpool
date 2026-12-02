@@ -76,4 +76,4 @@ node test/smoke.mjs
 - `src/worktree.mjs` / `src/sanitize.mjs` / `src/storage.mjs`：Worktree 隔离、出站脱敏与 SHA-256 签名存储
 - `src/migrationService.mjs` / `src/migrate.mjs`：`.agentpool/` 统一迁移包导出/校验/导入
 - `src/mcp.mjs`：标准 MCP stdio 服务端（11 个工具）
-- `public/`：云 Agent 协同与指针中控台（`index.html`）、他机受邀待命台（`join.html`）、纯净跨机台（`collab.html`）、分享页（`share.html`）
+- `public/`：云 Agent 协同与指针中控台（`index.html`）、他机受邀待命台（`join.html`）
