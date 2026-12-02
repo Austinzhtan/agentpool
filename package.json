@@ -1,0 +1,26 @@
+{
+  "name": "agentpool",
+  "version": "0.7.1",
+  "description": "agentpool: Local-first multi-agent collaboration hub, SHA-256 pointer transport, Cloudflare Tunnel cross-machine collab, MCP server, and .agentpool/ conductor memory migration.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "mcp": "node src/mcp.mjs",
+    "migrate": "node src/migrate.mjs",
+    "worker": "node src/remoteWorker.mjs",
+    "test": "node test/smoke.mjs"
+  },
+  "keywords": [
+    "ai-agent",
+    "multi-agent",
+    "mcp",
+    "sqlite",
+    "orchestration",
+    "cloudflare-tunnel",
+    "agent-handoff"
+  ],
+  "license": "MIT"
+}
