@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agentpool · 他机受邀接入工作台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topo-topbar">
+    <div class="topo-brand">
+      <span class="dot dot-cyan"></span>
+      <span>agentpool · 他机受邀接入工作台</span>
+    </div>
+    <div class="topo-actions">
+      <a href="./index.html" class="tbtn">查看主控台</a>
+    </div>
+  </header>
+
+  <main class="container" style="max-width:720px;">
+    <div id="step-register" class="card">
+      <div class="card-head">
+        <div>
+          <h3>Step 1 · 登记你的用户名并接入主控台</h3>
+          <p class="muted">不同用户的同名 Agent 通过「用户名」严格区分，不会互相覆盖。</p>
+        </div>
+      </div>
+      <form id="join-form" class="modal-body">
+        <label>你的用户名（必填，用于区分不同用户）<input id="j-user" type="text" required placeholder="例如：李四" /></label>
+        <div class="form-row">
+          <label>你的 Agent 名称<input id="j-name" type="text" required value="WorkBuddy" /></label>
+          <label>设备标识<input id="j-machine" type="text" value="Remote-PC" /></label>
+        </div>
+        <label>单次承接 Token 上限 Max (K)<input id="j-max" type="number" value="4000" /></label>
+        <button type="submit" class="tbtn tbtn-primary">确认接入上线</button>
+      </form>
+    </div>
+
+    <div id="step-standby" class="hidden">
+      <div class="card" style="border-color:rgba(34,211,238,0.5);">
+        <div class="card-head">
+          <div>
+            <h3><span class="dot dot-cyan"></span> Step 2 · 他机在线待命台</h3>
+            <div class="muted" id="sb-identity"></div>
+          </div>
+          <span class="pill pill-done">● 心跳保活中</span>
+        </div>
+        <label class="muted">复制以下领单提示词给你的本机 Agent 对话框，即可自动接单：
+          <textarea id="jr-prompt" class="prompt-box" readonly style="margin-top:6px;"></textarea>
+        </label>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>指派给我的跨机任务</h3><span class="muted">每 2 秒自动刷新</span></div>
+        <div id="sb-jobs"><div class="muted">暂无待办任务，等待主控台派发...</div></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let myNode = null;
+    document.getElementById('join-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const username = document.getElementById('j-user').value.trim();
+      const name = document.getElementById('j-name').value.trim();
+      const machine = document.getElementById('j-machine').value.trim() || 'Remote-PC';
+      const maxK = Number(document.getElementById('j-max').value) || 4000;
+      const r = await fetch('./api/collab/nodes/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, name, machine, maxK }),
+      });
+      const data = await r.json();
+      if (!data.ok) return alert(data.error || '接入失败');
+      myNode = data.node;
+      const origin = window.location.origin;
+      document.getElementById('step-register').classList.add('hidden');
+      document.getElementById('step-standby').classList.remove('hidden');
+      document.getElementById('sb-identity').textContent = `已连入主控台：@${myNode.username} · ${myNode.name} (${myNode.id})`;
+      document.getElementById('jr-prompt').value = `我已接入 ${origin} (@${myNode.username}, ID: ${myNode.id})。\n请调用 POST ${origin}/api/collab/jobs/claim {"node_id":"${myNode.id}","kind":"remote"} 领取任务，完成后 POST ${origin}/api/collab/jobs/<jobId>/submit 回传。`;
+      setInterval(() => fetch(`./api/collab/nodes/${myNode.id}/heartbeat`, { method: 'POST' }).catch(() => {}), 4000);
+      setInterval(loadJobs, 2000);
+      loadJobs();
+    });
+
+    async function loadJobs() {
+      if (!myNode) return;
+      const r = await fetch('./api/collab/overview');
+      const d = await r.json();
+      const list = (d.jobs || []).filter((j) => j.targetKind === 'remote' && (!j.targetNodeId || j.targetNodeId === myNode.id || j.leaseHolder === myNode.id));
+      document.getElementById('sb-jobs').innerHTML = list.length
+        ? list.map((j) => `<div class="hub-task-row"><div><strong>${j.title}</strong> <span class="muted">(${j.status})</span></div>${j.status === 'open' ? `<button class="tbtn tbtn-primary" onclick="claimAndSubmit('${j.id}')">领单并回传</button>` : `<span class="pill pill-done">${j.status}</span>`}</div>`).join('')
+        : '<div class="muted">暂无待办任务，等待主控台派发...</div>';
+    }
+
+    window.claimAndSubmit = async (jobId) => {
+      await fetch('./api/collab/jobs/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ node_id: myNode.id, kind: 'remote' }) });
+      await fetch(`./api/collab/jobs/${jobId}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ node_id: myNode.id, output_content: `[@${myNode.username} · ${myNode.name}] 已完成跨机处理并回传。` }) });
+      loadJobs();
+    };
+  </script>
+</body>
+</html>
