@@ -1,4 +1,5 @@
 import { AGENT_ROLES, DEFAULT_SETTINGS, RELAY_NODES } from './config.mjs';
+import { createJob } from './collabService.mjs';
 import { db, getMeta, setMeta, addAudit, resetDatabase } from './db.mjs';
 import { detectLocalAgents } from './detector.mjs';
 import { scanAgentUsage } from './usageScanner.mjs';
@@ -183,7 +184,7 @@ export function dispatchTask(b = {}) {
   const conductor = getMeta('conductor') || { agentName: 'Google Antigravity' };
   const id = 't' + Date.now();
   const chain = [`${conductor.agentName} (主控)`];
-  if (mode === 'remote') chain.push('Cloudflare Tunnel → 他机节点');
+  if (mode === 'remote') chain.push(b.target_name ? `跨机派发 → ${b.target_name}` : 'Cloudflare Tunnel → 他机节点');
   const now = new Date().toISOString();
 
   const initEvents = [{ time: nowTime(), actor: conductor.agentName, message: `创建${visibility === 'implicit' ? '隐性' : '显性'}协同任务「${title}」，检查点 ${cpId}${blobSha256 ? '，已登记 SHA-256 指针' : ''}` }];
@@ -194,8 +195,44 @@ export function dispatchTask(b = {}) {
   db.prepare('INSERT OR REPLACE INTO checkpoints (id, task_id, actor, summary, artifact_sha256, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(cpId, id, conductor.agentName, '初始任务指针已登记', blobSha256, now);
 
+  if (mode === 'remote') {
+    createJob({
+      title,
+      target_kind: 'remote',
+      target_node_id: b.target_node_id || null,
+      from_node: conductor.agentName,
+      content: scan.sanitizedText || title,
+      checkpoint_id: cpId,
+    });
+  }
+
   addAudit('新建', `「${title}」(${mode === 'local' ? '本机协同' : '他机跨机协同'}) 检查点 ${cpId}`);
   return mapTask(db.prepare('SELECT * FROM tasks WHERE id = ?').get(id));
+}
+
+export function assignTask(taskId, { targetKind, targetId, targetName, instruction } = {}) {
+  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+  if (!row) throw Object.assign(new Error('任务不存在'), { status: 404 });
+  const mode = targetKind === 'remote' ? 'remote' : 'local';
+  const label = targetName || targetId || (mode === 'remote' ? '任意在线他机节点' : '本机协同节点');
+  const chain = JSON.parse(row.chain_json || '[]');
+  chain.push(`派发至${mode === 'remote' ? '他机' : '本机'} → ${label}`);
+  db.prepare('UPDATE tasks SET mode = ?, chain_json = ? WHERE id = ?').run(mode, JSON.stringify(chain), taskId);
+  appendTaskEvent(taskId, '主控派发', `已派发至 ${label}${instruction ? `（补充指令：${instruction}）` : ''}`);
+  addAudit('派发', `任务「${row.title}」已派发至 ${label}`);
+  let job = null;
+  if (mode === 'remote') {
+    const conductor = getMeta('conductor') || { agentName: 'Google Antigravity' };
+    job = createJob({
+      title: row.title,
+      target_kind: 'remote',
+      target_node_id: targetId || null,
+      from_node: conductor.agentName,
+      content: instruction || row.title,
+      checkpoint_id: row.checkpoint_id,
+    });
+  }
+  return { task: mapTask(db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)), job };
 }
 
 export function localHandoff(taskId) {
@@ -461,7 +498,14 @@ export function sendChatMessage({ targetId, targetName, targetKind, text } = {})
   } else {
     const mode = targetKind === 'remote' ? 'remote' : 'local';
     const visibility = msg.includes('隐性') ? 'implicit' : 'explicit';
-    createdTask = dispatchTask({ title: msg.slice(0, 36), mode, visibility, content: msg });
+    createdTask = dispatchTask({
+      title: msg.slice(0, 36),
+      mode,
+      visibility,
+      content: msg,
+      target_node_id: mode === 'remote' ? targetId : null,
+      target_name: target,
+    });
     reply = `✓ 已调度给【${target}】执行（${mode === 'remote' ? '跨机他机' : '本机协同'} · ${visibility === 'implicit' ? '隐性' : '显性'}），检查点 ${createdTask.checkpointId}。`;
   }
   db.prepare('INSERT INTO chat_messages (role, target_agent, content, task_id, created_at) VALUES (?, ?, ?, ?, ?)').run('agent', target, reply, createdTask?.id || null, nowTime());

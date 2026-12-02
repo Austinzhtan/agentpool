@@ -142,6 +142,9 @@ export async function handleRequest(req, res) {
     const mLocal = reqPath.match(/^\/api\/tasks\/([^/]+)\/local-handoff$/);
     if (req.method === 'POST' && mLocal) return sendJson(res, 200, { ok: true, task: svc.localHandoff(mLocal[1]) });
 
+    const mAssign = reqPath.match(/^\/api\/tasks\/([^/]+)\/assign$/);
+    if (req.method === 'POST' && mAssign) return sendJson(res, 200, { ok: true, ...svc.assignTask(mAssign[1], await readBody(req)) });
+
     const mOver = reqPath.match(/^\/api\/tasks\/([^/]+)\/overflow-platform$/);
     if (req.method === 'POST' && mOver) return sendJson(res, 200, { ok: true, task: svc.overflowToPlatform(mOver[1]) });
 

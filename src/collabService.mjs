@@ -12,16 +12,22 @@ const nowIso = () => new Date().toISOString();
 
 let demoWorkerProc = null;
 
+const VIRTUAL_IFACE_RE = /vmware|vmnet|vethernet|wsl|virtualbox|vbox|hyper-v|docker|meta|clash|mihomo|utun|tun|tap|loopback/i;
+
 export function getLanIps() {
   const nets = os.networkInterfaces();
-  const ips = [];
-  for (const list of Object.values(nets)) {
+  const realIps = [];
+  const fallbackIps = [];
+  for (const [iface, list] of Object.entries(nets)) {
+    const isVirtual = VIRTUAL_IFACE_RE.test(iface);
     for (const info of list || []) {
-      if (info.family === 'IPv4' && !info.internal && !info.address.startsWith('198.18.')) {
-        ips.push(info.address);
-      }
+      if (info.family !== 'IPv4' || info.internal) continue;
+      if (info.address.startsWith('198.18.') || info.address.startsWith('169.254.')) continue;
+      fallbackIps.push(info.address);
+      if (!isVirtual) realIps.push(info.address);
     }
   }
+  const ips = realIps.length > 0 ? realIps : fallbackIps;
   ips.sort((a, b) => (b.startsWith('192.168.') ? 1 : 0) - (a.startsWith('192.168.') ? 1 : 0));
   return ips;
 }
@@ -116,7 +122,7 @@ export function heartbeatNode(id) {
   return { id, lastSeen: now };
 }
 
-export function createJob({ title, target_kind, target_node_id, from_node, content } = {}) {
+export function createJob({ title, target_kind, target_node_id, from_node, content, checkpoint_id } = {}) {
   const settings = getSettings();
   const t = String(title || '跨机协作测试任务').trim();
   const scan = settings.sanitizeEnabled
@@ -125,7 +131,7 @@ export function createJob({ title, target_kind, target_node_id, from_node, conte
   const blob = putBlob(scan.sanitizedText);
   const inputUrl = signBlobUrl(blob.sha256, settings.signTtlSec);
   const id = 'job-' + Date.now();
-  const cpId = `CP-${Math.floor(1000 + Math.random() * 9000)}`;
+  const cpId = checkpoint_id || `CP-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = nowIso();
   const events = [`${nowTime()} [${from_node || '本机主控'}] 登记指针 SHA-256: ${blob.sha256.slice(0, 12)}... (${blob.bytes}B)，目标: ${target_kind === 'remote' ? '他机节点' : '本机Agent'}${scan.blocked ? ' [已脱敏]' : ''}`];
 
@@ -186,6 +192,14 @@ export function submitJob(jobId, { node_id, output_content } = {}) {
     const outDelta = Math.max(15, Math.round(scan.sanitizedText.length / 8));
     db.prepare('UPDATE collab_nodes SET in_used_k = in_used_k + ?, out_used_k = out_used_k + ? WHERE id = ?')
       .run(inDelta, outDelta, holder);
+  }
+  const linkedTask = db.prepare('SELECT id, events_json FROM tasks WHERE checkpoint_id = ?').get(row.checkpoint_id);
+  if (linkedTask) {
+    const tEvents = JSON.parse(linkedTask.events_json || '[]');
+    tEvents.push({ time: nowTime(), actor: holder || '他机节点', message: `已完成跨机回传 (SHA-256: ${blob.sha256.slice(0, 12)})` });
+    const fbSummary = `跨机已回传 (${row.checkpoint_id}): ${scan.sanitizedText.slice(0, 120)}`;
+    db.prepare('UPDATE tasks SET events_json = ?, feedback_summary = ? WHERE id = ?')
+      .run(JSON.stringify(tEvents), fbSummary, linkedTask.id);
   }
   return { id: jobId, status: 'completed', outputSha256: blob.sha256, outputUrl };
 }
