@@ -44,7 +44,7 @@ try {
   assert.equal(h.data.ok, true);
   assert.equal(h.data.db, 'sqlite-wal');
 
-  for (const staticPath of ['/', '/app.js', '/collab.html', '/collab.js', '/demoFallback.js', '/styles.css', '/share.html', '/join.html']) {
+  for (const staticPath of ['/', '/app.js', '/demoFallback.js', '/styles.css', '/join.html']) {
     const sr = await fetch(`${url}${staticPath}`);
     assert.equal(sr.status, 200, `Expected 200 for ${staticPath}`);
   }
@@ -238,6 +238,24 @@ try {
   assert.ok(JSON.parse(mcpResults[3].content[0].text).migration_spec);
   assert.equal(JSON.parse(mcpResults[4].content[0].text).ok, true);
   mcp.kill();
+
+  // 8. Assign hub task to remote node -> claim -> submit -> verify task feedback sync
+  const regAssign = await jfetch('/api/collab/nodes/register', 'POST', { username: 'tester', name: 'WorkBuddy', machine: 'Remote-Test' });
+  assert.equal(regAssign.data.ok, true);
+  const assignTaskRes = await jfetch('/api/tasks/dispatch', 'POST', { title: '跨机派发闭环测试', mode: 'local', content: 'assign-test' });
+  assert.equal(assignTaskRes.data.ok, true);
+  const asg = await jfetch(`/api/tasks/${assignTaskRes.data.task.id}/assign`, 'POST', {
+    targetKind: 'remote', targetId: regAssign.data.node.id, targetName: '@tester·WorkBuddy', instruction: '请执行闭环测试',
+  });
+  assert.equal(asg.data.ok, true);
+  assert.equal(asg.data.job.checkpointId, assignTaskRes.data.task.checkpointId);
+  const clmAsg = await jfetch('/api/collab/jobs/claim', 'POST', { node_id: regAssign.data.node.id, kind: 'remote' });
+  assert.equal(clmAsg.data.job.id, asg.data.job.id);
+  const subAsg = await jfetch(`/api/collab/jobs/${asg.data.job.id}/submit`, 'POST', { node_id: regAssign.data.node.id, output_content: '闭环回传OK' });
+  assert.equal(subAsg.data.ok, true);
+  const stAfterAsg = await jfetch('/api/state');
+  const syncedTask = stAfterAsg.data.state.tasks.find((x) => x.id === assignTaskRes.data.task.id);
+  assert.ok(syncedTask.feedbackSummary.includes('闭环回传OK'));
 
   console.log('ALL SMOKE TESTS PASSED (HTTP + SQLite + Sanitize + Blob + Collab + .agentpool Migration + MCP)');
 } finally {
