@@ -444,7 +444,7 @@ window.openAssignModal = (taskId) => {
   });
 };
 
-const DEFAULT_RELAY_URL = 'https://agentpool.2315703171.workers.dev';
+const DEFAULT_RELAY_URL = 'https://relay.publicagentpool.top';
 
 window.openInviteModal = async () => {
   const s = state?.settings || {};
@@ -458,13 +458,16 @@ window.openInviteModal = async () => {
     await refresh();
   }
 
+  const isLocalHost = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+  const joinPageBase = isLocalHost ? 'https://austinzhtan.github.io/agentpool/join.html' : `${window.location.origin}/join.html`;
+
   const buildPrompt = (url, rm) => `【角色】你是接入 agentpool 跨机协同中枢的他机协作 Agent。
 - 中枢地址：${url}
 - 协同房间：${rm}
 【Step 1 · 连通检查与用户名注册】
 - 先检查 GET ${url}/health（若异常请立即向用户反馈）。
-- 注册上线：POST ${url}/rooms/${encodeURIComponent(rm)}/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
-- 注册后把实时控制台链接发给用户：${window.location.origin}/join.html?relay=${encodeURIComponent(url)}&room=${encodeURIComponent(rm)}&node=u-<你的用户名>-WorkBuddy
+- 注册上线：POST ${url}/rooms/${encodeURIComponent(rm)}/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}（若用户未指定用户名，直接使用本机主机名或简短英文标识如 workbuddy-1 注册并告知用户）。
+- 注册后把实时控制台链接发给用户：${joinPageBase}?relay=${encodeURIComponent(url)}&room=${encodeURIComponent(rm)}&node=u-<你的用户名>-WorkBuddy
 【Step 2 · 领单执行与安全回传】
 - 领单：POST ${url}/rooms/${encodeURIComponent(rm)}/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
 - 核对 inputSha256 后执行任务；若结果含敏感数据先向用户确认，再调用：
@@ -527,7 +530,7 @@ window.openInviteModal = async () => {
   };
   document.getElementById('inv-copy-link').onclick = (e) => {
     const { u, rm } = syncUi();
-    const link = `${window.location.origin}/join.html?relay=${encodeURIComponent(u)}&room=${encodeURIComponent(rm)}`;
+    const link = `${joinPageBase}?relay=${encodeURIComponent(u)}&room=${encodeURIComponent(rm)}`;
     navigator.clipboard?.writeText(link).then(() => {
       const btn = e.target; const old = btn.textContent; btn.textContent = '✓ 链接已复制';
       setTimeout(() => { btn.textContent = old; }, 1500);

@@ -103,7 +103,7 @@
 
   <script>
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const DEFAULT_RELAY_URL = 'https://agentpool.2315703171.workers.dev';
+    const DEFAULT_RELAY_URL = 'https://relay.publicagentpool.top';
     const qs = new URLSearchParams(window.location.search);
     let relayUrl = (qs.get('relay') || DEFAULT_RELAY_URL).trim().replace(/\/+$/, '');
     let relayRoom = (qs.get('room') || '').trim();
