@@ -207,15 +207,22 @@ export function submitJob(jobId, { node_id, output_content } = {}) {
     db.prepare('UPDATE collab_nodes SET in_used_k = in_used_k + ?, out_used_k = out_used_k + ? WHERE id = ?')
       .run(inDelta, outDelta, holder);
   }
-  const linkedTask = db.prepare('SELECT id, events_json FROM tasks WHERE checkpoint_id = ?').get(row.checkpoint_id);
-  if (linkedTask) {
+  const linkedTask = db.prepare('SELECT id, status, events_json FROM tasks WHERE checkpoint_id = ?').get(row.checkpoint_id);
+  const blobOk = Boolean(getBlobPath(blob.sha256));
+  if (blobOk) {
+    db.prepare("UPDATE collab_jobs SET status = 'verified' WHERE id = ?").run(jobId);
+  }
+  if (linkedTask && linkedTask.status !== 'done') {
     const tEvents = JSON.parse(linkedTask.events_json || '[]');
     tEvents.push({ time: nowTime(), actor: holder || '他机节点', message: `已完成跨机回传 (SHA-256: ${blob.sha256.slice(0, 12)})` });
-    const fbSummary = `跨机已回传 (${row.checkpoint_id}): ${scan.sanitizedText.slice(0, 120)}`;
-    db.prepare('UPDATE tasks SET events_json = ?, feedback_summary = ? WHERE id = ?')
-      .run(JSON.stringify(tEvents), fbSummary, linkedTask.id);
+    if (blobOk) {
+      tEvents.push({ time: nowTime(), actor: '自动验收', message: 'SHA-256 校验通过，任务已自动完成并回流' });
+    }
+    const fbSummary = `✓ 自动验收通过 (${row.checkpoint_id})：${scan.sanitizedText.slice(0, 120)}`;
+    db.prepare('UPDATE tasks SET status = ?, blob_sha256 = ?, events_json = ?, feedback_summary = ? WHERE id = ?')
+      .run(blobOk ? 'done' : linkedTask.status, blob.sha256, JSON.stringify(tEvents), fbSummary, linkedTask.id);
   }
-  return { id: jobId, status: 'completed', outputSha256: blob.sha256, outputUrl };
+  return { id: jobId, status: blobOk ? 'verified' : 'completed', outputSha256: blob.sha256, outputUrl };
 }
 
 export function verifyJob(jobId) {

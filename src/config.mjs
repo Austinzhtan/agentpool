@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS = {
   verifySha256OnImport: true,      // 导入 .agentpool/ 强制 SHA-256 校验
   autoExportBundle: false,         // 任务验收后自动导出 .agentpool/
   autoConductorSwitch: true,       // 允许主控自动切换接管
-  relayUrl: '',                    // 长期跨机中继 Relay 地址（如 https://xxx.workers.dev）
+  relayUrl: 'https://agentpool.2315703171.workers.dev', // 长期跨机中继 Relay 地址（默认公共中继，可改私有）
   relayRoom: '',                   // 固定房间码
   relaySecret: '',                 // 房间端到端加密密钥（可选）
 };

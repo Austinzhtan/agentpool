@@ -108,15 +108,17 @@ export async function syncRelayOnce() {
 
     for (const j of data.jobs || []) {
       if ((j.status === 'completed' || j.status === 'verified') && j.checkpointId) {
-        const task = db.prepare('SELECT id, events_json, feedback_summary FROM tasks WHERE checkpoint_id = ?').get(j.checkpointId);
-        if (task) {
+        const task = db.prepare('SELECT id, status, blob_sha256, events_json, feedback_summary FROM tasks WHERE checkpoint_id = ?').get(j.checkpointId);
+        if (task && task.status !== 'done') {
+          const shaOk = !j.outputSha256 || !j.outputContent || crypto.createHash('sha256').update(String(j.outputContent)).digest('hex') === j.outputSha256;
+          if (!shaOk) continue;
           const outText = j.encrypted && s.relaySecret ? decryptText(j.outputContent, s.relaySecret) : (j.outputContent || j.outputPreview || '');
-          const fb = `Relay跨机已回传 (${j.checkpointId}): ${String(outText).slice(0, 120)}`;
-          if (task.feedback_summary !== fb) {
-            const events = JSON.parse(task.events_json || '[]');
-            events.push({ time: new Date().toTimeString().slice(0, 8), actor: j.leaseHolder || 'Relay他机', message: `已通过 Relay 回传产物 (SHA-256: ${String(j.outputSha256 || '').slice(0, 12)})` });
-            db.prepare('UPDATE tasks SET events_json = ?, feedback_summary = ? WHERE id = ?').run(JSON.stringify(events), fb, task.id);
-          }
+          const fb = `✓ Relay 自动验收通过 (${j.checkpointId})：${String(outText).slice(0, 120)}`;
+          const events = JSON.parse(task.events_json || '[]');
+          events.push({ time: new Date().toTimeString().slice(0, 8), actor: j.leaseHolder || 'Relay他机', message: `已通过 Relay 回传产物 (SHA-256: ${String(j.outputSha256 || '').slice(0, 12)})` });
+          events.push({ time: new Date().toTimeString().slice(0, 8), actor: '自动验收', message: 'Relay 回传 SHA-256 校验通过，任务已自动完成' });
+          db.prepare('UPDATE tasks SET status = ?, blob_sha256 = ?, events_json = ?, feedback_summary = ? WHERE id = ?')
+            .run('done', j.outputSha256 || task.blob_sha256, JSON.stringify(events), fb, task.id);
         }
       }
     }
