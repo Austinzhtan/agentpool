@@ -34,6 +34,10 @@
           <label>设备标识<input id="j-machine" type="text" value="Remote-PC" /></label>
         </div>
         <label>单次承接 Token 上限 Max (K)<input id="j-max" type="number" value="4000" /></label>
+        <div class="form-row">
+          <label>Relay 中继地址（可选，直连留空）<input id="j-relay" type="text" placeholder="例如：https://xxx.workers.dev" /></label>
+          <label>固定房间码（可选）<input id="j-room" type="text" placeholder="例如：team-alpha" /></label>
+        </div>
         <button type="submit" class="tbtn tbtn-primary">确认接入上线</button>
       </form>
     </div>
@@ -67,7 +71,7 @@
         <div>
           <div class="col-title"><span>📦 已回传产物 & SHA-256</span><span id="j-art-count">0</span></div>
           <div class="node-card" id="right-my-artifacts"></div>
-          <div class="col-title" style="margin-top:14px;"><span>🔗 给本机 Agent 的领单提示词</span></div>
+          <div class="col-title" style="margin-top:14px;"><span>🔗 给本机 Agent 的领单提示词</span><button class="tbtn" style="padding:2px 8px;font-size:11px;" onclick="window.copyJoinPrompt(this)">📋 复制</button></div>
           <div class="node-card">
             <textarea id="jr-prompt" class="prompt-box" readonly style="min-height:110px;"></textarea>
           </div>
@@ -92,6 +96,12 @@
 
   <script>
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const qs = new URLSearchParams(window.location.search);
+    let relayUrl = (qs.get('relay') || '').trim().replace(/\/+$/, '');
+    let relayRoom = (qs.get('room') || '').trim();
+    if (relayUrl) document.getElementById('j-relay').value = relayUrl;
+    if (relayRoom) document.getElementById('j-room').value = relayRoom;
+    const apiBase = () => (relayUrl && relayRoom ? `${relayUrl}/rooms/${encodeURIComponent(relayRoom)}` : './api/collab');
     let myNode = null;
     let overview = { remoteNodes: [], jobs: [] };
 
@@ -110,9 +120,14 @@
       document.getElementById('step-standby').classList.remove('hidden');
       document.getElementById('btn-switch-node').classList.remove('hidden');
       const pill = document.getElementById('hb-pill');
-      pill.textContent = `● 心跳保活中 · @${node.username || '外部'} (${node.name})`;
+      pill.textContent = relayUrl && relayRoom
+        ? `● Relay 长期模式 · 房间 ${relayRoom} · @${node.username || '外部'}`
+        : `● 心跳保活中 · @${node.username || '外部'} (${node.name})`;
+      const base = apiBase();
       const origin = window.location.origin;
-      document.getElementById('jr-prompt').value = `我已接入 ${origin} (@${node.username}, ID: ${node.id})。\n请调用 POST ${origin}/api/collab/jobs/claim {"node_id":"${node.id}","kind":"remote"} 领取任务，下载签名指针校验 SHA-256，完成后 POST ${origin}/api/collab/jobs/<jobId>/submit {"node_id":"${node.id}","output_content":"<结果>"} 回传。`;
+      document.getElementById('jr-prompt').value = relayUrl && relayRoom
+        ? `我已接入 Relay 长期房间 ${relayRoom} (${relayUrl})，节点 ID: ${node.id}。\n1. 领单：POST ${base}/jobs/claim {"node_id":"${node.id}","kind":"remote"}（若无任务则保持待命并定期 POST ${base}/nodes/${node.id}/heartbeat）\n2. 校验：核对 inputSha256 后执行任务；若结果含敏感信息先向我确认\n3. 回传：POST ${base}/jobs/<jobId>/submit {"node_id":"${node.id}","output_content":"<结果>"}`
+        : `我已接入 ${origin} (@${node.username}, ID: ${node.id})。\n1. 领单：POST ${origin}/api/collab/jobs/claim {"node_id":"${node.id}","kind":"remote"}（若无任务则保持待命并定期 POST ${origin}/api/collab/nodes/${node.id}/heartbeat）\n2. 校验：下载签名指针校验 inputSha256 后执行任务；若结果含敏感信息先向我确认\n3. 回传：POST ${origin}/api/collab/jobs/<jobId>/submit {"node_id":"${node.id}","output_content":"<结果>"}`;
       refresh();
     }
 
@@ -131,7 +146,10 @@
       const name = document.getElementById('j-name').value.trim();
       const machine = document.getElementById('j-machine').value.trim() || 'Remote-PC';
       const maxK = Number(document.getElementById('j-max').value) || 4000;
-      const r = await fetch('./api/collab/nodes/register', {
+      const rIn = document.getElementById('j-relay').value.trim().replace(/\/+$/, '');
+      const rmIn = document.getElementById('j-room').value.trim();
+      if (rIn && rmIn) { relayUrl = rIn; relayRoom = rmIn; }
+      const r = await fetch(`${apiBase()}/nodes/register`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, name, machine, maxK }),
       });
@@ -142,7 +160,7 @@
 
     async function refresh() {
       try {
-        const r = await fetch('./api/collab/overview');
+        const r = await fetch(`${apiBase()}/overview`);
         const d = await r.json();
         if (!d.ok) return;
         overview = d;
@@ -292,7 +310,7 @@
 
     window.saveLimit = async () => {
       const maxK = Number(document.getElementById('jl-max').value) || 4000;
-      await fetch('./api/collab/nodes/config', {
+      await fetch(`${apiBase()}/nodes/config`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nodes: [{ id: myNode.id, role: myNode.role || '协同执行', minK: myNode.minK || 20, maxK }] }),
       });
@@ -313,14 +331,22 @@
 
     window.submitJob = async (jobId) => {
       const output_content = document.getElementById('js-out').value.trim();
-      await fetch('./api/collab/jobs/claim', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ node_id: myNode.id, kind: 'remote' }) });
-      await fetch(`./api/collab/jobs/${jobId}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ node_id: myNode.id, output_content }) });
+      await fetch(`${apiBase()}/jobs/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ node_id: myNode.id, kind: 'remote' }) });
+      await fetch(`${apiBase()}/jobs/${jobId}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ node_id: myNode.id, output_content }) });
       document.getElementById('modal-back').classList.add('hidden');
       refresh();
     };
 
+    window.copyJoinPrompt = (btn) => {
+      const el = document.getElementById('jr-prompt');
+      if (!el) return;
+      navigator.clipboard?.writeText(el.value || '').then(() => {
+        if (btn) { const old = btn.textContent; btn.textContent = '✓ 已复制'; setTimeout(() => { btn.textContent = old; }, 1500); }
+      }).catch(() => { el.select(); });
+    };
+
     window.addEventListener('resize', drawLinks);
-    setInterval(() => { if (myNode) fetch(`./api/collab/nodes/${myNode.id}/heartbeat`, { method: 'POST' }).catch(() => {}); }, 4000);
+    setInterval(() => { if (myNode) fetch(`${apiBase()}/nodes/${myNode.id}/heartbeat`, { method: 'POST' }).catch(() => {}); }, 4000);
     setInterval(refresh, 2500);
     refresh();
   </script>

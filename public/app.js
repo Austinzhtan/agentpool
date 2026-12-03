@@ -5,6 +5,7 @@ let state = null;
 let collab = { localNodes: [], remoteNodes: [], jobs: [], lanUrls: [] };
 let bundleInfo = null;
 let chatMessages = [];
+let relayStatus = { enabled: false, connected: false };
 let activeTaskId = null;
 let isDemoMode = window.location.protocol === 'file:' || window.location.search.includes('demo=1');
 
@@ -33,16 +34,18 @@ async function api(url, method = 'GET', body = null) {
 const esc = (s) => String(s || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 async function refresh() {
-  const [sRes, cRes, bRes, chRes] = await Promise.all([
+  const [sRes, cRes, bRes, chRes, relRes] = await Promise.all([
     api('/api/state'),
     api('/api/collab/overview'),
     api('/api/conductor/bundle'),
     api('/api/chat/messages'),
+    api('/api/relay/status'),
   ]);
   if (sRes.ok) state = sRes.state;
   if (cRes.ok) collab = cRes;
   if (bRes.ok) bundleInfo = bRes;
   if (chRes.ok) chatMessages = chRes.messages || [];
+  if (relRes.ok) relayStatus = relRes;
   render();
   if (activeTaskId && !document.getElementById('task-drawer').classList.contains('hidden')) {
     renderTaskDrawer(activeTaskId);
@@ -288,21 +291,41 @@ window.tdFeedback = async (e, id) => {
   await refresh();
 };
 
+window.copyText = (elId, btn) => {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  navigator.clipboard?.writeText(el.value || '').then(() => {
+    if (btn) { const old = btn.textContent; btn.textContent = '✓ 已复制'; setTimeout(() => { btn.textContent = old; }, 1500); }
+  }).catch(() => { el.select(); });
+};
+
 window.openConductorModal = () => {
   const c = state.conductor || {};
   const origin = window.location.origin;
-  const prompt = `请接入并接管本机 agentpool 中控台 (${origin})：\n1. 读取协同与脱敏规则：GET ${origin}/api/rules\n2. 注册主控身份：POST ${origin}/api/conductor/connect {"agentId":"${c.agentId || 'agy'}"}\n3. 调度与回馈：显性任务完成后回传摘要与 SHA-256 指针；隐性任务仅写 read_inbox，定期调用 GET ${origin}/api/conductor/inbox 聚合读取；\n4. 换主控迁移：导出项目下的 .agentpool/ 统一记忆文件夹 (POST ${origin}/api/conductor/bundle/export)。`;
+  const prompt = `【角色】你是本机 agentpool 云协同中控台 (${origin}) 的主控 Agent。
+【Step 1 · 读取规则与中继状态】
+- 读取协同与脱敏规则：GET ${origin}/api/rules
+- 检查长期跨机 Relay 状态：GET ${origin}/api/relay/status
+【Step 2 · 注册主控身份】
+- POST ${origin}/api/conductor/connect {"agentId":"${c.agentId || 'agy'}"}
+【Step 3 · 调度派发与回馈聚合】
+- 派发任务：POST ${origin}/api/tasks/dispatch 或 POST ${origin}/api/tasks/<taskId>/assign（支持本机协同或指定他机节点）。
+- 显性任务完成后回传摘要与 SHA-256 指针；隐性任务仅写 read_inbox，定期调用 GET ${origin}/api/conductor/inbox 聚合读取。
+【Step 4 · 安全与迁移规范】
+- 所有出站内容必须经过脱敏守卫，严禁明文外发密钥/凭证；
+- 更换主控时导出统一记忆文件夹：POST ${origin}/api/conductor/bundle/export。`;
   showModal(`
     <div class="card-head"><h3>主控 Agent 管理</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
     <div class="modal-body">
       <label>选择 / 更换主控 Agent
         <select id="cm-sel">${state.agents.map((a) => `<option value="${a.id}" ${a.id === c.agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
       </label>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="tbtn tbtn-primary" onclick="window.cmConnect()">接入 / 切换为主控</button>
         <button class="tbtn" onclick="window.cmScan()">重新扫描本机 Agent</button>
+        <button class="tbtn" onclick="window.copyText('cm-prompt', this)">📋 一键复制主控提示词</button>
       </div>
-      <label>主控接入提示词<textarea class="prompt-box" readonly>${esc(prompt)}</textarea></label>
+      <label>主控接入提示词<textarea id="cm-prompt" class="prompt-box" readonly>${esc(prompt)}</textarea></label>
     </div>`);
 };
 window.cmConnect = async () => {
@@ -405,30 +428,70 @@ window.openAssignModal = (taskId) => {
 };
 
 window.openInviteModal = () => {
+  const s = state?.settings || {};
+  const rUrl = String(s.relayUrl || '').trim().replace(/\/+$/, '');
+  const rRoom = String(s.relayRoom || '').trim();
+  const isRelay = Boolean(rUrl && rRoom);
   const isPub = window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost';
   const defaultBase = isPub ? window.location.origin : (collab.lanUrls?.[0] || window.location.origin);
-  const buildPrompt = (b) => `请接入 agentpool 跨机协同中枢 (${b}) 作为他机协作节点（也可直接打开 ${b}/join.html 填表）：
-1. 填写你的用户名注册上线：POST ${b}/api/collab/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
-2. 注册成功后，把专属实时协同控制台链接 ${b}/join.html?node=u-<你的用户名>-WorkBuddy 发给用户打开，实时查看任务与 Token 消耗。
-3. 领取跨机任务：POST ${b}/api/collab/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
-4. 下载签名指针校验 SHA-256 后，调用 POST ${b}/api/collab/jobs/<jobId>/submit 回传结果。`;
+  const buildPrompt = (b) => isRelay
+    ? `【角色】你是接入 agentpool 长期跨机中继 Relay 的他机协作 Agent。
+- 中继地址：${rUrl}
+- 固定房间：${rRoom}
+【Step 0 · 连通性预检】
+- 先执行 GET ${rUrl}/health；若超时或报错，立即停止并向用户报告具体错误，不要写入脏数据。
+【Step 1 · 用户名注册并生成实时控制台】
+- 调用 POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
+- 注册成功后，立即把专属实时控制台链接发给用户打开：
+  ${window.location.origin}/join.html?relay=${encodeURIComponent(rUrl)}&room=${encodeURIComponent(rRoom)}&node=u-<你的用户名>-WorkBuddy
+【Step 2 · 领单与校验】
+- 调用 POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
+- 若返回 job 为 null，说明当前无待办，保持待命并定期发送心跳 POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/nodes/u-<你的用户名>-WorkBuddy/heartbeat。
+- 领到任务后校验 inputSha256（若 encrypted 为 true，按房间密钥解密）。
+【Step 3 · 安全回传】
+- 若任务结果涉及敏感数据，先向用户确认摘要后再调用：
+  POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/jobs/<jobId>/submit {"node_id":"u-<你的用户名>-WorkBuddy","output_content":"<处理结果>"}`
+    : `【角色】你是接入 agentpool 跨机协同中枢 (${b}) 的他机协作 Agent。
+【Step 0 · 连通性预检】
+- 先执行 GET ${b}/api/health；若超时、530/1033 或连接被关闭，立即停止并向用户报告具体错误（提示主控端关闭 Clash/VPN TUN 或改用 Relay 中继），不要写入脏数据。
+【Step 1 · 用户名注册并生成实时控制台】
+- 调用 POST ${b}/api/collab/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
+- 注册成功后，立即把专属实时控制台链接发给用户打开（也可直接打开 ${b}/join.html 填表）：
+  ${b}/join.html?node=u-<你的用户名>-WorkBuddy
+【Step 2 · 领单与校验】
+- 调用 POST ${b}/api/collab/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
+- 若返回 job 为 null，说明当前无待办，保持待命并定期发送心跳 POST ${b}/api/collab/nodes/u-<你的用户名>-WorkBuddy/heartbeat。
+- 领到任务后下载签名指针并校验 inputSha256。
+【Step 3 · 安全回传】
+- 若任务结果涉及敏感数据，先向用户确认摘要后再调用：
+  POST ${b}/api/collab/jobs/<jobId>/submit {"node_id":"u-<你的用户名>-WorkBuddy","output_content":"<处理结果>"}`;
+  const joinLink = isRelay
+    ? `${window.location.origin}/join.html?relay=${encodeURIComponent(rUrl)}&room=${encodeURIComponent(rRoom)}`
+    : `${defaultBase}/join.html`;
   showModal(`
     <div class="card-head"><h3>🌐 邀请他机 / 朋友的 Agent 接入</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
     <div class="modal-body">
-      <div class="gate-banner" style="flex-direction:column;align-items:flex-start;gap:4px;">
-        <strong>⚠️ 跨机连通前置检查（VPN / 虚拟网卡 / TUN 必看）</strong>
-        <div class="muted" style="color:var(--ink);">若本机开启了 Clash / Mihomo TUN 模式或 VPN 虚拟网卡，会导致国内他机（如 WorkBuddy）无法连入并出现 530 / 1033 / Connection closed。请先<strong>关闭 TUN 模式</strong>（或将 <code>cloudflared.exe</code> 加入直连绕过），再运行：<code>cloudflared tunnel --protocol http2 --url http://127.0.0.1:4320</code></div>
-      </div>
-      <label>中枢访问地址（可粘贴公网 <code>https://*.trycloudflare.com</code> 地址实时生成提示词）
-        <input id="inv-base-url" type="text" value="${esc(defaultBase)}" />
-      </label>
+      ${isRelay ? `
+        <div class="feedback-box">✅ <strong>已启用长期 Relay 中继模式</strong>（免隧道 / 固定房间：<code>${esc(rRoom)}</code> · ${s.relaySecret ? '🔒 已开启 E2EE 端到端加密' : '明文指针'}）</div>
+      ` : `
+        <div class="gate-banner" style="flex-direction:column;align-items:flex-start;gap:4px;">
+          <strong>⚠️ 跨机连通前置检查（VPN / 虚拟网卡 / TUN 必看）</strong>
+          <div class="muted" style="color:var(--ink);">若本机开启了 Clash / Mihomo TUN 模式或 VPN 虚拟网卡，会导致国内他机（如 WorkBuddy）无法连入。建议在右上角「⚙ 设置」中配置 <strong>长期 Relay 中继</strong>（免隧道），或先关闭 TUN 模式后运行 <code>cloudflared tunnel --protocol http2 --url http://127.0.0.1:4320</code>。</div>
+        </div>
+        <label>中枢访问地址（可粘贴公网 <code>https://*.trycloudflare.com</code> 地址实时生成提示词）
+          <input id="inv-base-url" type="text" value="${esc(defaultBase)}" />
+        </label>
+      `}
       <label>他机实时协同控制台链接（发给对方浏览器打开）
-        <input id="inv-join-url" type="text" readonly value="${esc(defaultBase)}/join.html" onclick="this.select()" />
+        <input id="inv-join-url" type="text" readonly value="${esc(joinLink)}" onclick="this.select()" />
       </label>
       <label>零命令行接入提示词（发给对方 Agent 对话框）
         <textarea id="inv-prompt" class="prompt-box" readonly>${esc(buildPrompt(defaultBase))}</textarea>
       </label>
-      <button class="tbtn tbtn-primary" onclick="window.spawnDemo()">启动本地测试他机 Worker</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="tbtn tbtn-primary" onclick="window.copyText('inv-prompt', this)">📋 一键复制接入提示词</button>
+        <button class="tbtn" onclick="window.spawnDemo()">启动本地测试他机 Worker</button>
+      </div>
     </div>`);
   document.getElementById('inv-base-url')?.addEventListener('input', (e) => {
     const b = (e.target.value || '').trim().replace(/\/+$/, '') || defaultBase;
@@ -513,7 +576,16 @@ document.getElementById('btn-open-settings').addEventListener('click', () => {
       <label>最大并发任务数<input id="st-conc" type="number" value="${s.maxConcurrentTasks || 6}" /></label>
       <label>指针信封上限 (KB)<input id="st-kb" type="number" value="${s.envelopeMaxKb || 4}" /></label>
     </div>
-    <div style="display:flex;gap:8px;">
+    <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:6px;">
+      <div class="col-title" style="margin-bottom:6px;"><span>🌐 长期跨机中继 Relay（免隧道 / 固定房间码）</span><span class="pill ${relayStatus.connected ? 'pill-done' : 'pill-run'}">${relayStatus.enabled ? (relayStatus.connected ? '已连通' : '未连通') : '未启用'}</span></div>
+      <label>Relay 中继地址<input id="st-relay-url" type="text" placeholder="例如：http://127.0.0.1:4330 或 https://xxx.workers.dev" value="${esc(s.relayUrl || '')}" /></label>
+      <div class="form-row">
+        <label>固定房间码<input id="st-relay-room" type="text" placeholder="例如：team-alpha" value="${esc(s.relayRoom || '')}" /></label>
+        <label>房间 E2EE 密钥（可选）<input id="st-relay-secret" type="password" placeholder="留空则明文指针" value="${esc(s.relaySecret || '')}" /></label>
+      </div>
+      <button type="button" class="tbtn" style="margin-top:4px;" onclick="document.getElementById('st-relay-room').value='room-'+Math.random().toString(36).slice(2,8)">随机生成房间码</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:6px;">
       <button class="tbtn tbtn-primary" onclick="window.saveSet()">保存参数</button>
       <button class="tbtn tbtn-amber" onclick="window.resetAll()">清空重置状态</button>
     </div>
@@ -522,7 +594,14 @@ document.getElementById('btn-open-settings').addEventListener('click', () => {
   document.getElementById('settings-drawer').classList.remove('hidden');
 });
 window.saveSet = async () => {
-  await api('/api/settings', 'POST', { maxConcurrentTasks: Number(document.getElementById('st-conc').value), envelopeMaxKb: Number(document.getElementById('st-kb').value) });
+  await api('/api/settings', 'POST', {
+    maxConcurrentTasks: Number(document.getElementById('st-conc').value),
+    envelopeMaxKb: Number(document.getElementById('st-kb').value),
+    relayUrl: document.getElementById('st-relay-url')?.value?.trim() || '',
+    relayRoom: document.getElementById('st-relay-room')?.value?.trim() || '',
+    relaySecret: document.getElementById('st-relay-secret')?.value || '',
+  });
+  await api('/api/relay/sync', 'POST', {});
   window.closeAllOverlays();
   await refresh();
 };
