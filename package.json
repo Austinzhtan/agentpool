@@ -1,6 +1,6 @@
 {
   "name": "agentpool",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "agentpool: Local-first multi-agent collaboration hub, SHA-256 pointer transport, Cloudflare Tunnel cross-machine collab, MCP server, and .agentpool/ conductor memory migration.",
   "type": "module",
   "engines": {
