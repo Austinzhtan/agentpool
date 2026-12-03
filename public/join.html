@@ -33,10 +33,17 @@
           <label>你的 Agent 名称<input id="j-name" type="text" required value="WorkBuddy" /></label>
           <label>设备标识<input id="j-machine" type="text" value="Remote-PC" /></label>
         </div>
-        <label>单次承接 Token 上限 Max (K)<input id="j-max" type="number" value="4000" /></label>
+        <div id="invite-banner" class="feedback-box hidden" style="margin-bottom:10px;"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:4px;">
+          <button type="button" id="jm-pub" class="tbtn tbtn-primary">🌐 平台默认中枢（公开用户）</button>
+          <button type="button" id="jm-ent" class="tbtn">🏢 企业私有中枢（自有服务器）</button>
+        </div>
+        <div id="j-relay-wrap" class="hidden">
+          <label>企业私有中枢地址<input id="j-relay" type="text" placeholder="例如：https://relay.your-company.com" /></label>
+        </div>
         <div class="form-row">
-          <label>Relay 中继地址（可选，直连留空）<input id="j-relay" type="text" placeholder="例如：https://xxx.workers.dev" /></label>
-          <label>固定房间码（可选）<input id="j-room" type="text" placeholder="例如：team-alpha" /></label>
+          <label>协同房间码（必填，与主机保持一致）<input id="j-room" type="text" required placeholder="例如：room-abc123" /></label>
+          <label>单次承接 Token 上限 Max (K)<input id="j-max" type="number" value="4000" /></label>
         </div>
         <button type="submit" class="tbtn tbtn-primary">确认接入上线</button>
       </form>
@@ -96,11 +103,36 @@
 
   <script>
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const DEFAULT_RELAY_URL = 'https://agentpool.2315703171.workers.dev';
     const qs = new URLSearchParams(window.location.search);
-    let relayUrl = (qs.get('relay') || '').trim().replace(/\/+$/, '');
+    let relayUrl = (qs.get('relay') || DEFAULT_RELAY_URL).trim().replace(/\/+$/, '');
     let relayRoom = (qs.get('room') || '').trim();
-    if (relayUrl) document.getElementById('j-relay').value = relayUrl;
-    if (relayRoom) document.getElementById('j-room').value = relayRoom;
+    let relayMode = relayUrl === DEFAULT_RELAY_URL ? 'public' : 'custom';
+
+    const syncJoinModeUi = () => {
+      document.getElementById('jm-pub').classList.toggle('tbtn-primary', relayMode === 'public');
+      document.getElementById('jm-ent').classList.toggle('tbtn-primary', relayMode === 'custom');
+      document.getElementById('j-relay-wrap').classList.toggle('hidden', relayMode === 'public');
+      relayUrl = relayMode === 'public'
+        ? DEFAULT_RELAY_URL
+        : (document.getElementById('j-relay').value.trim().replace(/\/+$/, '') || DEFAULT_RELAY_URL);
+      relayRoom = document.getElementById('j-room').value.trim();
+    };
+
+    if (relayMode === 'custom') document.getElementById('j-relay').value = relayUrl;
+    if (relayRoom) {
+      document.getElementById('j-room').value = relayRoom;
+      const banner = document.getElementById('invite-banner');
+      banner.classList.remove('hidden');
+      banner.innerHTML = `✅ 已自动带入主机邀请配置（<strong>${relayMode === 'public' ? '🌐 平台默认中枢' : '🏢 企业私有中枢'}</strong> · 房间 <code>${esc(relayRoom)}</code>），填写用户名即可接入。`;
+    }
+    syncJoinModeUi();
+
+    document.getElementById('jm-pub').onclick = () => { relayMode = 'public'; syncJoinModeUi(); refresh(); };
+    document.getElementById('jm-ent').onclick = () => { relayMode = 'custom'; syncJoinModeUi(); refresh(); };
+    document.getElementById('j-relay').oninput = () => { syncJoinModeUi(); };
+    document.getElementById('j-room').oninput = () => { syncJoinModeUi(); };
+
     const apiBase = () => (relayUrl && relayRoom ? `${relayUrl}/rooms/${encodeURIComponent(relayRoom)}` : './api/collab');
     let myNode = null;
     let overview = { remoteNodes: [], jobs: [] };
@@ -121,7 +153,7 @@
       document.getElementById('btn-switch-node').classList.remove('hidden');
       const pill = document.getElementById('hb-pill');
       pill.textContent = relayUrl && relayRoom
-        ? `● Relay 长期模式 · 房间 ${relayRoom} · @${node.username || '外部'}`
+        ? `${relayMode === 'public' ? '🌐 平台默认中枢' : '🏢 企业私有中枢'} · 房间 ${relayRoom} · @${node.username || '外部'}`
         : `● 心跳保活中 · @${node.username || '外部'} (${node.name})`;
       const base = apiBase();
       const origin = window.location.origin;

@@ -254,13 +254,12 @@ function renderTaskDrawer(id) {
     ${t.gate?.pending ? `<div class="gate-banner"><div><strong>❗ Decision Gate：</strong>${esc(t.gate.reason)}</div><div style="display:flex;gap:6px;"><button class="tbtn tbtn-primary" onclick="window.tdGate('${t.id}','approve')">✓ 批准放行</button><button class="tbtn" onclick="window.tdGate('${t.id}','reject')">↩ 打回</button></div></div>` : ''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
       <button class="tbtn tbtn-primary" onclick="window.openAssignModal('${t.id}')">🚀 派发 / 转派给 Agent</button>
-      ${t.worktree ? `<span class="wt-badge">⎇ ${esc(t.worktree.branch)}</span>` : `<button class="tbtn" onclick="window.tdWorktree('${t.id}')">开辟 Worktree 隔离</button>`}
-      ${t.status !== 'done' && !t.gate?.pending ? `<button class="tbtn" onclick="window.tdGate('${t.id}','request')">挂起决策门禁 (!)</button>` : ''}
+      ${t.worktree ? `<span class="wt-badge">⎇ ${esc(t.worktree.branch)}</span>` : `<button class="tbtn" onclick="window.tdWorktree('${t.id}')">开辟隔离工作区</button>`}
+      ${t.status !== 'done' && !t.gate?.pending ? `<button class="tbtn" onclick="window.tdGate('${t.id}','request')">人工审批卡点</button>` : ''}
       ${t.status === 'running' && t.mode === 'local' ? `<button class="tbtn tbtn-amber" onclick="window.tdOverflow('${t.id}')">转交他机协同</button>` : ''}
-      ${t.status === 'running' && t.mode === 'remote' ? `<button class="tbtn tbtn-amber" onclick="window.tdRelay('${t.id}')">断点自动接力</button>` : ''}
-      ${t.status === 'running' ? `<button class="tbtn" onclick="window.tdBurn('${t.id}')">推进消耗 (+25%)</button>` : ''}
+      ${t.status === 'running' && t.mode === 'remote' ? `<button class="tbtn tbtn-amber" onclick="window.tdRelay('${t.id}')">异常续跑</button>` : ''}
       ${t.status === 'paused' ? `<button class="tbtn tbtn-primary" onclick="window.tdAddBudget('${t.id}')">放宽 30% 上限继续</button>` : ''}
-      ${t.status !== 'done' ? `<button class="tbtn tbtn-primary" onclick="window.tdAccept('${t.id}')">主控回读并验收</button>` : ''}
+      ${t.status !== 'done' ? `<button class="tbtn tbtn-primary" onclick="window.tdAccept('${t.id}')">手动验收（兜底）</button>` : ''}
     </div>
     <div class="muted" style="background:rgba(30,41,59,0.55);padding:7px 10px;border-radius:6px;">
       <div><strong>协同链路：</strong>${(t.chain || []).map(esc).join(' → ')}</div>
@@ -275,20 +274,35 @@ function renderTaskDrawer(id) {
     ${t.feedbackSummary ? `<div class="feedback-box">↩️ ${esc(t.feedbackSummary)}</div>` : ''}`;
 }
 
-window.tdWorktree = async (id) => { await api(`/api/tasks/${id}/worktree`, 'POST'); await refresh(); };
-window.tdGate = async (id, action) => { await api(`/api/tasks/${id}/gate`, 'POST', { action }); await refresh(); };
-window.tdOverflow = async (id) => { await api(`/api/tasks/${id}/overflow-platform`, 'POST'); await refresh(); };
-window.tdRelay = async (id) => { await api(`/api/tasks/${id}/relay`, 'POST'); await refresh(); };
+window.tdWorktree = async (id) => { await api(`/api/tasks/${id}/worktree`, 'POST'); window.showToast('✓ 已开辟独立隔离工作区'); await refresh(); };
+window.tdGate = async (id, action) => { await api(`/api/tasks/${id}/gate`, 'POST', { action }); window.showToast(action === 'request' ? '⚠️ 已挂起人工审批卡点' : action === 'approve' ? '✓ 已批准放行' : '↩ 已打回重做'); await refresh(); };
+window.tdOverflow = async (id) => { await api(`/api/tasks/${id}/overflow-platform`, 'POST'); window.showToast('✓ 已转交他机协同处理'); await refresh(); };
+window.tdRelay = async (id) => { await api(`/api/tasks/${id}/relay`, 'POST'); window.showToast('✓ 已触发断点异常续跑'); await refresh(); };
 window.tdBurn = async (id) => { await api(`/api/tasks/${id}/burn`, 'POST'); await refresh(); };
-window.tdAddBudget = async (id) => { await api(`/api/tasks/${id}/add-budget`, 'POST'); await refresh(); };
-window.tdAccept = async (id) => { await api(`/api/tasks/${id}/accept`, 'POST', {}); await refresh(); };
+window.tdAddBudget = async (id) => { await api(`/api/tasks/${id}/add-budget`, 'POST'); window.showToast('✓ 已放宽 30% Token 上限'); await refresh(); };
+window.tdAccept = async (id) => { await api(`/api/tasks/${id}/accept`, 'POST', {}); window.showToast('✓ 已完成手动验收并回流'); await refresh(); };
 window.tdFeedback = async (e, id) => {
   e.preventDefault();
   const inp = document.getElementById('td-fb-input');
   if (!inp?.value?.trim()) return;
   await api(`/api/tasks/${id}/feedback`, 'POST', { author: '人工批注', message: inp.value.trim() });
   inp.value = '';
+  window.showToast('✓ 批注指令已发送');
   await refresh();
+};
+
+window.showToast = (msg) => {
+  let el = document.getElementById('ap-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'ap-toast';
+    el.className = 'toast-bar';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(window._apToastTimer);
+  window._apToastTimer = setTimeout(() => { el.style.display = 'none'; }, 3000);
 };
 
 window.copyText = (elId, btn) => {
@@ -317,6 +331,7 @@ window.openConductorModal = () => {
   showModal(`
     <div class="card-head"><h3>主控 Agent 管理</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
     <div class="modal-body">
+      <div class="muted">选择本机哪个 AI 作为总指挥，再把下方提示词发给它的对话框即可接管。</div>
       <label>选择 / 更换主控 Agent
         <select id="cm-sel">${state.agents.map((a) => `<option value="${a.id}" ${a.id === c.agentId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
       </label>
@@ -332,9 +347,10 @@ window.cmConnect = async () => {
   const agentId = document.getElementById('cm-sel').value;
   await api(state.conductor?.connected ? '/api/conductor/switch' : '/api/conductor/connect', 'POST', { agentId });
   window.closeAllOverlays();
+  window.showToast('✓ 已切换并连接主控 Agent');
   await refresh();
 };
-window.cmScan = async () => { await api('/api/agents/scan', 'POST'); await refresh(); window.openConductorModal(); };
+window.cmScan = async () => { await api('/api/agents/scan', 'POST'); window.showToast('✓ 已重新扫描本机 Agent'); await refresh(); window.openConductorModal(); };
 
 window.openAgentModal = (kind, id) => {
   const list = kind === 'local' ? state.agents : (collab.remoteNodes || []);
@@ -423,81 +439,108 @@ window.openAssignModal = (taskId) => {
     const instruction = document.getElementById('asg-inst').value.trim();
     await api(`/api/tasks/${taskId}/assign`, 'POST', { targetKind, targetId, targetName, instruction });
     window.closeAllOverlays();
+    window.showToast(`✓ 任务已派发给 ${targetName || '目标节点'}`);
     await refresh();
   });
 };
 
-window.openInviteModal = () => {
+const DEFAULT_RELAY_URL = 'https://agentpool.2315703171.workers.dev';
+
+window.openInviteModal = async () => {
   const s = state?.settings || {};
-  const rUrl = String(s.relayUrl || '').trim().replace(/\/+$/, '');
-  const rRoom = String(s.relayRoom || '').trim();
-  const isRelay = Boolean(rUrl && rRoom);
-  const isPub = window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost';
-  const defaultBase = isPub ? window.location.origin : (collab.lanUrls?.[0] || window.location.origin);
-  const buildPrompt = (b) => isRelay
-    ? `【角色】你是接入 agentpool 长期跨机中继 Relay 的他机协作 Agent。
-- 中继地址：${rUrl}
-- 固定房间：${rRoom}
-【Step 0 · 连通性预检】
-- 先执行 GET ${rUrl}/health；若超时或报错，立即停止并向用户报告具体错误，不要写入脏数据。
-【Step 1 · 用户名注册并生成实时控制台】
-- 调用 POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
-- 注册成功后，立即把专属实时控制台链接发给用户打开：
-  ${window.location.origin}/join.html?relay=${encodeURIComponent(rUrl)}&room=${encodeURIComponent(rRoom)}&node=u-<你的用户名>-WorkBuddy
-【Step 2 · 领单与校验】
-- 调用 POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
-- 若返回 job 为 null，说明当前无待办，保持待命并定期发送心跳 POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/nodes/u-<你的用户名>-WorkBuddy/heartbeat。
-- 领到任务后校验 inputSha256（若 encrypted 为 true，按房间密钥解密）。
-【Step 3 · 安全回传】
-- 若任务结果涉及敏感数据，先向用户确认摘要后再调用：
-  POST ${rUrl}/rooms/${encodeURIComponent(rRoom)}/jobs/<jobId>/submit {"node_id":"u-<你的用户名>-WorkBuddy","output_content":"<处理结果>"}`
-    : `【角色】你是接入 agentpool 跨机协同中枢 (${b}) 的他机协作 Agent。
-【Step 0 · 连通性预检】
-- 先执行 GET ${b}/api/health；若超时、530/1033 或连接被关闭，立即停止并向用户报告具体错误（提示主控端关闭 Clash/VPN TUN 或改用 Relay 中继），不要写入脏数据。
-【Step 1 · 用户名注册并生成实时控制台】
-- 调用 POST ${b}/api/collab/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
-- 注册成功后，立即把专属实时控制台链接发给用户打开（也可直接打开 ${b}/join.html 填表）：
-  ${b}/join.html?node=u-<你的用户名>-WorkBuddy
-【Step 2 · 领单与校验】
-- 调用 POST ${b}/api/collab/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
-- 若返回 job 为 null，说明当前无待办，保持待命并定期发送心跳 POST ${b}/api/collab/nodes/u-<你的用户名>-WorkBuddy/heartbeat。
-- 领到任务后下载签名指针并校验 inputSha256。
-【Step 3 · 安全回传】
-- 若任务结果涉及敏感数据，先向用户确认摘要后再调用：
-  POST ${b}/api/collab/jobs/<jobId>/submit {"node_id":"u-<你的用户名>-WorkBuddy","output_content":"<处理结果>"}`;
-  const joinLink = isRelay
-    ? `${window.location.origin}/join.html?relay=${encodeURIComponent(rUrl)}&room=${encodeURIComponent(rRoom)}`
-    : `${defaultBase}/join.html`;
+  let room = String(s.relayRoom || '').trim() || `room-${Math.random().toString(36).slice(2, 8)}`;
+  let currentUrl = String(s.relayUrl || '').trim().replace(/\/+$/, '') || DEFAULT_RELAY_URL;
+  let mode = currentUrl === DEFAULT_RELAY_URL ? 'public' : 'custom';
+
+  if (!s.relayRoom) {
+    await api('/api/settings', 'POST', { relayUrl: currentUrl, relayRoom: room });
+    await api('/api/relay/sync', 'POST', {});
+    await refresh();
+  }
+
+  const buildPrompt = (url, rm) => `【角色】你是接入 agentpool 跨机协同中枢的他机协作 Agent。
+- 中枢地址：${url}
+- 协同房间：${rm}
+【Step 1 · 连通检查与用户名注册】
+- 先检查 GET ${url}/health（若异常请立即向用户反馈）。
+- 注册上线：POST ${url}/rooms/${encodeURIComponent(rm)}/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}
+- 注册后把实时控制台链接发给用户：${window.location.origin}/join.html?relay=${encodeURIComponent(url)}&room=${encodeURIComponent(rm)}&node=u-<你的用户名>-WorkBuddy
+【Step 2 · 领单执行与安全回传】
+- 领单：POST ${url}/rooms/${encodeURIComponent(rm)}/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
+- 核对 inputSha256 后执行任务；若结果含敏感数据先向用户确认，再调用：
+  POST ${url}/rooms/${encodeURIComponent(rm)}/jobs/<jobId>/submit {"node_id":"u-<你的用户名>-WorkBuddy","output_content":"<处理结果>"}`;
+
   showModal(`
     <div class="card-head"><h3>🌐 邀请他机 / 朋友的 Agent 接入</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
     <div class="modal-body">
-      ${isRelay ? `
-        <div class="feedback-box">✅ <strong>已启用长期 Relay 中继模式</strong>（免隧道 / 固定房间：<code>${esc(rRoom)}</code> · ${s.relaySecret ? '🔒 已开启 E2EE 端到端加密' : '明文指针'}）</div>
-      ` : `
-        <div class="gate-banner" style="flex-direction:column;align-items:flex-start;gap:4px;">
-          <strong>⚠️ 跨机连通前置检查（VPN / 虚拟网卡 / TUN 必看）</strong>
-          <div class="muted" style="color:var(--ink);">若本机开启了 Clash / Mihomo TUN 模式或 VPN 虚拟网卡，会导致国内他机（如 WorkBuddy）无法连入。建议在右上角「⚙ 设置」中配置 <strong>长期 Relay 中继</strong>（免隧道），或先关闭 TUN 模式后运行 <code>cloudflared tunnel --protocol http2 --url http://127.0.0.1:4320</code>。</div>
-        </div>
-        <label>中枢访问地址（可粘贴公网 <code>https://*.trycloudflare.com</code> 地址实时生成提示词）
-          <input id="inv-base-url" type="text" value="${esc(defaultBase)}" />
+      <div class="col-title"><span>Step 1 · 选择接入中枢类型</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" id="inv-mode-pub" class="tbtn ${mode === 'public' ? 'tbtn-primary' : ''}">🌐 平台默认中枢（推荐·个人/公开）</button>
+        <button type="button" id="inv-mode-ent" class="tbtn ${mode === 'custom' ? 'tbtn-primary' : ''}">🏢 自建私有中枢（企业/自有服务器）</button>
+      </div>
+      <div id="inv-custom-wrap" class="${mode === 'custom' ? '' : 'hidden'}">
+        <label>输入你的私有中枢地址（如 <code>https://relay.company.com</code> 或 <code>http://服务器IP:4330</code>）
+          <input id="inv-custom-url" type="text" value="${mode === 'custom' ? esc(currentUrl) : ''}" placeholder="https://relay.your-company.com" />
         </label>
-      `}
-      <label>他机实时协同控制台链接（发给对方浏览器打开）
-        <input id="inv-join-url" type="text" readonly value="${esc(joinLink)}" onclick="this.select()" />
-      </label>
-      <label>零命令行接入提示词（发给对方 Agent 对话框）
-        <textarea id="inv-prompt" class="prompt-box" readonly>${esc(buildPrompt(defaultBase))}</textarea>
-      </label>
+      </div>
+      <div class="form-row" style="align-items:flex-end;">
+        <label style="flex:1;">协同房间码（双方一致即可自动配对）
+          <input id="inv-room" type="text" value="${esc(room)}" />
+        </label>
+        <button type="button" id="inv-rand-room" class="tbtn">🎲 换一个</button>
+      </div>
+
+      <div class="col-title" style="margin-top:4px;"><span>Step 2 · 复制提示词发给对方 Agent</span></div>
+      <textarea id="inv-prompt" class="prompt-box" readonly>${esc(buildPrompt(currentUrl, room))}</textarea>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="tbtn tbtn-primary" onclick="window.copyText('inv-prompt', this)">📋 一键复制接入提示词</button>
-        <button class="tbtn" onclick="window.spawnDemo()">启动本地测试他机 Worker</button>
+        <button type="button" class="tbtn tbtn-primary" onclick="window.copyText('inv-prompt', this)">📋 一键复制接入提示词</button>
+        <button type="button" id="inv-copy-link" class="tbtn">🔗 复制他机控制台链接</button>
+      </div>
+
+      <div class="col-title" style="margin-top:4px;"><span>Step 3 · 启用并开始协同</span></div>
+      <div class="muted">对方上线后会自动出现在左侧「他机节点」，即可点击任务「🚀 派发」或通过对话框调度。</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="inv-apply" class="tbtn tbtn-primary">✓ 应用当前中枢配置</button>
+        <button type="button" class="tbtn" onclick="window.spawnDemo()">启动本地测试他机 Worker</button>
       </div>
     </div>`);
-  document.getElementById('inv-base-url')?.addEventListener('input', (e) => {
-    const b = (e.target.value || '').trim().replace(/\/+$/, '') || defaultBase;
-    document.getElementById('inv-join-url').value = `${b}/join.html`;
-    document.getElementById('inv-prompt').value = buildPrompt(b);
-  });
+
+  const syncUi = () => {
+    const u = mode === 'public'
+      ? DEFAULT_RELAY_URL
+      : ((document.getElementById('inv-custom-url')?.value || '').trim().replace(/\/+$/, '') || 'https://你的私有中枢地址');
+    const rm = (document.getElementById('inv-room')?.value || '').trim() || room;
+    document.getElementById('inv-mode-pub').classList.toggle('tbtn-primary', mode === 'public');
+    document.getElementById('inv-mode-ent').classList.toggle('tbtn-primary', mode === 'custom');
+    document.getElementById('inv-custom-wrap').classList.toggle('hidden', mode === 'public');
+    document.getElementById('inv-prompt').value = buildPrompt(u, rm);
+    return { u, rm };
+  };
+
+  document.getElementById('inv-mode-pub').onclick = () => { mode = 'public'; syncUi(); };
+  document.getElementById('inv-mode-ent').onclick = () => { mode = 'custom'; syncUi(); };
+  document.getElementById('inv-custom-url').oninput = syncUi;
+  document.getElementById('inv-room').oninput = syncUi;
+  document.getElementById('inv-rand-room').onclick = () => {
+    document.getElementById('inv-room').value = `room-${Math.random().toString(36).slice(2, 8)}`;
+    syncUi();
+  };
+  document.getElementById('inv-copy-link').onclick = (e) => {
+    const { u, rm } = syncUi();
+    const link = `${window.location.origin}/join.html?relay=${encodeURIComponent(u)}&room=${encodeURIComponent(rm)}`;
+    navigator.clipboard?.writeText(link).then(() => {
+      const btn = e.target; const old = btn.textContent; btn.textContent = '✓ 链接已复制';
+      setTimeout(() => { btn.textContent = old; }, 1500);
+    }).catch(() => {});
+  };
+  document.getElementById('inv-apply').onclick = async (e) => {
+    const { u, rm } = syncUi();
+    await api('/api/settings', 'POST', { relayUrl: u, relayRoom: rm });
+    await api('/api/relay/sync', 'POST', {});
+    await refresh();
+    const btn = e.target; btn.textContent = '✓ 已生效';
+    setTimeout(() => { btn.textContent = '✓ 应用当前中枢配置'; }, 1500);
+  };
 };
 window.spawnDemo = async () => { await api('/api/collab/spawn-demo-remote', 'POST'); window.closeAllOverlays(); setTimeout(refresh, 700); };
 
@@ -537,8 +580,9 @@ document.getElementById('btn-invite-remote').addEventListener('click', window.op
 document.getElementById('btn-open-inbox').addEventListener('click', async () => {
   const res = await api('/api/conductor/inbox');
   showModal(`
-    <div class="card-head"><h3>📥 主代理 read_inbox 回馈信箱</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
+    <div class="card-head"><h3>📥 后台回馈信箱 (read_inbox)</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
     <div class="modal-body">
+      <div class="muted">隐性后台任务完成或触发脱敏告警时，结果会静默汇总在这里，不打断主对话。</div>
       ${res.items?.length ? res.items.map((i) => `<div class="hub-task-row" style="flex-direction:column;align-items:flex-start;"><strong>${i.priority === 'alert' ? '⚠️' : i.priority === 'silent' ? '🔇' : '📋'} ${esc(i.title)}</strong><div class="muted">${esc(i.summary)}</div></div>`).join('') : '<div class="muted">信箱暂无记录</div>'}
       <button class="tbtn tbtn-primary" onclick="window.markInboxRead()">全部标记已读并复制主对话摘要</button>
     </div>`);
@@ -547,6 +591,7 @@ window.markInboxRead = async () => {
   const res = await api('/api/conductor/inbox/read', 'POST', {});
   navigator.clipboard?.writeText(res.digestForConductor || '').catch(() => {});
   window.closeAllOverlays();
+  window.showToast('✓ 已标记全部已读，并复制摘要到剪贴板');
   await refresh();
 };
 
@@ -555,18 +600,47 @@ document.getElementById('btn-open-migration').addEventListener('click', () => {
   const b = bundleInfo || { exists: false, files: [] };
   const files = ['HANDOFF.md', 'MEMORY.md', 'STATE.json', 'RULES.json', 'checkpoints/', 'blobs/'];
   document.getElementById('migration-body').innerHTML = `
-    <div class="muted">更换主控 Agent 时，新主控只需读取项目下的 <code>.agentpool/</code> 即可无缝接管。</div>
+    <div class="muted">当你要更换主控 AI（如换到 Claude / Cursor / Codex）或把项目拷到另一台电脑继续时，在这里打包交接上下文与未完成任务。</div>
     <div class="bundle-files">${files.map((f) => `<span class="bundle-pill ${b.exists ? '' : 'missing'}">.agentpool/${f}</span>`).join('')}</div>
-    <input id="mig-note" type="text" placeholder="可选：给下一任主控 Agent 留交接备注..." />
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button class="tbtn tbtn-primary" onclick="window.migExport()">一键导出至 .agentpool/</button>
-      <button class="tbtn" onclick="window.migImport()" ${b.exists ? '' : 'disabled'}>从 .agentpool/ 导入接管</button>
+
+    <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px;">
+      <div class="col-title" style="margin-bottom:6px;"><span>场景 A · 交接给下一个 AI（导出）</span></div>
+      <label>1. 给下一任 AI 的交接备注（选填，将自动写入 <code>.agentpool/HANDOFF.md</code> 顶部）
+        <input id="mig-note" type="text" placeholder="例如：重点接着排查登录接口超时问题..." />
+      </label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="tbtn tbtn-primary" onclick="window.migExport()">📤 1. 一键导出交接包至 .agentpool/</button>
+      </div>
+      <label style="margin-top:10px;">2. 把下面这段「接管提示词」直接复制发给新 AI 对话框即可自动接管：
+        <textarea id="mig-prompt" class="prompt-box" readonly>${esc(b.takeoverPrompt || '请先点击上方「一键导出交接包至 .agentpool/」生成接管提示词。')}</textarea>
+      </label>
+      <button class="tbtn" style="margin-top:6px;" onclick="window.copyText('mig-prompt', this)">📋 2. 一键复制接管提示词</button>
+      ${b.handoffMarkdown ? `
+        <details style="margin-top:8px;">
+          <summary class="muted" style="cursor:pointer;">📄 查看本地生成的 .agentpool/HANDOFF.md 文件原文（供 AI 自动读取，无需手动发）</summary>
+          <pre class="bundle-preview" style="margin-top:6px;">${esc(b.handoffMarkdown)}</pre>
+        </details>` : ''}
     </div>
-    ${b.handoffMarkdown ? `<pre class="bundle-preview">${esc(b.handoffMarkdown)}</pre>` : ''}`;
+
+    <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:6px;">
+      <div class="col-title" style="margin-bottom:6px;"><span>场景 B · 在新机器/新会话恢复中控台（导入）</span></div>
+      <div class="muted" style="margin-bottom:8px;">当你把带有 <code>.agentpool/</code> 的项目拷到本机，想把历史任务和节点恢复到当前网页中控台时点击：</div>
+      <button class="tbtn" onclick="window.migImport()" ${b.exists ? '' : 'disabled'}>📥 从本地 .agentpool/ 恢复中控台状态</button>
+    </div>`;
   document.getElementById('migration-drawer').classList.remove('hidden');
 });
-window.migExport = async () => { await api('/api/conductor/bundle/export', 'POST', { handoffNotes: document.getElementById('mig-note')?.value || '' }); await refresh(); document.getElementById('btn-open-migration').click(); };
-window.migImport = async () => { await api('/api/conductor/bundle/import', 'POST', {}); window.closeAllOverlays(); await refresh(); };
+window.migExport = async () => {
+  await api('/api/conductor/bundle/export', 'POST', { handoffNotes: document.getElementById('mig-note')?.value || '' });
+  window.showToast('✓ 已导出至项目 .agentpool/ 目录（含交接备注与状态快照）');
+  await refresh();
+  document.getElementById('btn-open-migration').click();
+};
+window.migImport = async () => {
+  await api('/api/conductor/bundle/import', 'POST', {});
+  window.closeAllOverlays();
+  window.showToast('✓ 已校验 SHA-256 并从 .agentpool/ 恢复中控台状态');
+  await refresh();
+};
 
 document.getElementById('btn-open-settings').addEventListener('click', () => {
   window.closeAllOverlays();
@@ -578,6 +652,7 @@ document.getElementById('btn-open-settings').addEventListener('click', () => {
     </div>
     <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:6px;">
       <div class="col-title" style="margin-bottom:6px;"><span>🌐 长期跨机中继 Relay（免隧道 / 固定房间码）</span><span class="pill ${relayStatus.connected ? 'pill-done' : 'pill-run'}">${relayStatus.enabled ? (relayStatus.connected ? '已连通' : '未连通') : '未启用'}</span></div>
+      <div class="muted" style="margin-bottom:6px;">默认已填入官方免费公共中继，普通用户无需修改；企业/私有服务器用户可替换成自己的地址。</div>
       <label>Relay 中继地址<input id="st-relay-url" type="text" placeholder="例如：http://127.0.0.1:4330 或 https://xxx.workers.dev" value="${esc(s.relayUrl || '')}" /></label>
       <div class="form-row">
         <label>固定房间码<input id="st-relay-room" type="text" placeholder="例如：team-alpha" value="${esc(s.relayRoom || '')}" /></label>
@@ -603,9 +678,16 @@ window.saveSet = async () => {
   });
   await api('/api/relay/sync', 'POST', {});
   window.closeAllOverlays();
+  window.showToast('✓ 设置已保存并同步');
   await refresh();
 };
-window.resetAll = async () => { await api('/api/reset', 'POST'); window.closeAllOverlays(); await refresh(); };
+window.resetAll = async () => {
+  if (!confirm('确认清空当前所有任务与节点状态吗？')) return;
+  await api('/api/reset', 'POST');
+  window.closeAllOverlays();
+  window.showToast('✓ 已清空重置状态');
+  await refresh();
+};
 
 window.addEventListener('resize', drawSvgLinks);
 document.getElementById('btn-toggle-chat')?.addEventListener('click', () => {
