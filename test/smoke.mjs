@@ -150,7 +150,7 @@ try {
   const cl = await jfetch('/api/collab/jobs/claim', 'POST', { node_id: 'w-test', kind: 'remote' });
   assert.equal(cl.data.job.id, cj.data.job.id);
   const sub = await jfetch(`/api/collab/jobs/${cj.data.job.id}/submit`, 'POST', { node_id: 'w-test', output_content: 'remote result' });
-  assert.equal(sub.data.job.status, 'completed');
+  assert.equal(sub.data.job.status, 'verified');
   const ver = await jfetch(`/api/collab/jobs/${cj.data.job.id}/verify`, 'POST');
   assert.equal(ver.data.job.status, 'verified');
 
@@ -255,6 +255,7 @@ try {
   assert.equal(subAsg.data.ok, true);
   const stAfterAsg = await jfetch('/api/state');
   const syncedTask = stAfterAsg.data.state.tasks.find((x) => x.id === assignTaskRes.data.task.id);
+  assert.equal(syncedTask.status, 'done');
   assert.ok(syncedTask.feedbackSummary.includes('闭环回传OK'));
 
   // 9. Outbound Relay + Fixed Room + E2EE end-to-end sync
@@ -303,6 +304,7 @@ try {
     assert.equal(rSync.data.connected, true);
     const stRelay = await jfetch('/api/state');
     const syncedRelayTask = stRelay.data.state.tasks.find((x) => x.id === rTask.data.task.id);
+    assert.equal(syncedRelayTask.status, 'done');
     assert.ok(syncedRelayTask.feedbackSummary.includes('Relay回传完成OK'));
   } finally {
     relaySrv.kill();
