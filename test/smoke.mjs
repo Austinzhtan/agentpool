@@ -257,6 +257,57 @@ try {
   const syncedTask = stAfterAsg.data.state.tasks.find((x) => x.id === assignTaskRes.data.task.id);
   assert.ok(syncedTask.feedbackSummary.includes('闭环回传OK'));
 
+  // 9. Outbound Relay + Fixed Room + E2EE end-to-end sync
+  const relayPort = 14330 + Math.floor(Math.random() * 1000);
+  const relayUrl = `http://127.0.0.1:${relayPort}`;
+  const relaySrv = spawn(process.execPath, ['relay/server.mjs'], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(relayPort), HOST: '127.0.0.1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('Relay start timeout')), 5000);
+    relaySrv.stdout.on('data', (d) => {
+      if (d.toString().includes('"ok":true')) { clearTimeout(t); resolve(); }
+    });
+  });
+  try {
+    await jfetch('/api/settings', 'POST', { relayUrl, relayRoom: 'smoke-room', relaySecret: 'smoke-e2ee-key' });
+    const rReg = await fetch(`${relayUrl}/rooms/smoke-room/nodes/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'relay-user', name: 'WorkBuddy', machine: 'Relay-PC' }),
+    }).then((r) => r.json());
+    assert.equal(rReg.ok, true);
+
+    const rTask = await jfetch('/api/tasks/dispatch', 'POST', {
+      title: 'Relay 长期房间 E2EE 测试', mode: 'remote', target_node_id: rReg.node.id, content: 'secret-relay-payload',
+    });
+    assert.equal(rTask.data.ok, true);
+    await new Promise((r) => setTimeout(r, 800));
+    const rClaim = await fetch(`${relayUrl}/rooms/smoke-room/jobs/claim`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ node_id: rReg.node.id, kind: 'remote' }),
+    }).then((r) => r.json());
+    assert.equal(rClaim.ok, true);
+    assert.ok(rClaim.job, 'Expected Relay job to be claimed');
+    assert.equal(rClaim.job.encrypted, true);
+
+    const rSub = await fetch(`${relayUrl}/rooms/smoke-room/jobs/${rClaim.job.id}/submit`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ node_id: rReg.node.id, output_content: 'Relay回传完成OK' }),
+    }).then((r) => r.json());
+    assert.equal(rSub.ok, true);
+
+    const rSync = await jfetch('/api/relay/sync', 'POST', {});
+    assert.equal(rSync.data.ok, true);
+    assert.equal(rSync.data.connected, true);
+    const stRelay = await jfetch('/api/state');
+    const syncedRelayTask = stRelay.data.state.tasks.find((x) => x.id === rTask.data.task.id);
+    assert.ok(syncedRelayTask.feedbackSummary.includes('Relay回传完成OK'));
+  } finally {
+    relaySrv.kill();
+  }
+
   console.log('ALL SMOKE TESTS PASSED (HTTP + SQLite + Sanitize + Blob + Collab + .agentpool Migration + MCP)');
 } finally {
   srv.kill();
