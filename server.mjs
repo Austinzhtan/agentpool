@@ -1,0 +1,181 @@
+import http from 'node:http';
+import crypto from 'node:crypto';
+
+const PORT = Number(process.env.PORT || 4330);
+const HOST = process.env.HOST || '0.0.0.0';
+const rooms = new Map();
+
+function getRoom(roomId) {
+  const key = String(roomId || 'default').trim() || 'default';
+  if (!rooms.has(key)) rooms.set(key, { nodes: new Map(), jobs: [] });
+  return rooms.get(key);
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
+  res.end(JSON.stringify(data));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return raw ? JSON.parse(raw) : {};
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') return sendJson(res, 204, {});
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const p = url.pathname;
+
+  try {
+    if (req.method === 'GET' && p === '/health') {
+      return sendJson(res, 200, { ok: true, service: 'agentpool-relay', rooms: rooms.size });
+    }
+
+    const m = p.match(/^\/rooms\/([^/]+)(\/.*)$/);
+    if (!m) return sendJson(res, 404, { ok: false, error: 'Not found' });
+    const roomId = decodeURIComponent(m[1]);
+    const sub = m[2];
+    const room = getRoom(roomId);
+    const now = new Date().toISOString();
+    const cutoff = Date.now() - 90000;
+
+    if (req.method === 'GET' && sub === '/overview') {
+      const remoteNodes = Array.from(room.nodes.values()).map((n) => ({
+        ...n,
+        status: Date.parse(n.lastSeen) >= cutoff ? 'online' : 'offline',
+      }));
+      return sendJson(res, 200, { ok: true, room: roomId, remoteNodes, jobs: room.jobs });
+    }
+
+    if (req.method === 'POST' && sub === '/nodes/register') {
+      const b = await readBody(req);
+      const username = String(b.username || '').trim();
+      if (!username) return sendJson(res, 400, { ok: false, error: '缺少 username' });
+      const name = String(b.name || 'WorkBuddy').trim();
+      const id = b.id || `u-${username.replace(/[^a-zA-Z0-9_-]/g, '')}-${name.replace(/[^a-zA-Z0-9_-]/g, '')}`.slice(0, 48);
+      const prev = room.nodes.get(id);
+      const node = {
+        id,
+        name,
+        username,
+        kind: 'remote',
+        machine: b.machine || prev?.machine || 'Remote-PC',
+        role: b.role || prev?.role || '本机与他机双向（用于本机+用于他机）',
+        minK: Number(b.minK) || prev?.minK || 20,
+        maxK: Number(b.maxK) || prev?.maxK || 4000,
+        inUsedK: prev?.inUsedK || 0,
+        outUsedK: prev?.outUsedK || 0,
+        status: 'online',
+        lastSeen: now,
+      };
+      room.nodes.set(id, node);
+      return sendJson(res, 200, { ok: true, node });
+    }
+
+    const mHb = sub.match(/^\/nodes\/([^/]+)\/heartbeat$/);
+    if (req.method === 'POST' && mHb) {
+      const node = room.nodes.get(decodeURIComponent(mHb[1]));
+      if (node) {
+        node.lastSeen = now;
+        node.status = 'online';
+      }
+      return sendJson(res, 200, { ok: true, lastSeen: now });
+    }
+
+    if (req.method === 'POST' && sub === '/nodes/config') {
+      const b = await readBody(req);
+      for (const item of b.nodes || []) {
+        const node = room.nodes.get(item.id);
+        if (node) {
+          if (item.role) node.role = item.role;
+          if (item.minK != null) node.minK = Number(item.minK) || 20;
+          if (item.maxK != null) node.maxK = Number(item.maxK) || 4000;
+        }
+      }
+      return sendJson(res, 200, { ok: true, remoteNodes: Array.from(room.nodes.values()) });
+    }
+
+    if (req.method === 'POST' && sub === '/jobs') {
+      const b = await readBody(req);
+      const job = {
+        id: b.id || 'job-' + Date.now(),
+        title: String(b.title || '跨机协作任务'),
+        targetKind: b.target_kind || 'remote',
+        targetNodeId: b.target_node_id || null,
+        fromNode: b.from_node || '本机主控',
+        checkpointId: b.checkpoint_id || `CP-${Math.floor(1000 + Math.random() * 9000)}`,
+        inputSha256: b.input_sha256 || '',
+        payload: b.payload || b.content || '',
+        encrypted: Boolean(b.encrypted),
+        status: 'open',
+        leaseHolder: null,
+        outputSha256: null,
+        outputContent: null,
+        outputPreview: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      room.jobs.unshift(job);
+      if (room.jobs.length > 200) room.jobs.length = 200;
+      return sendJson(res, 200, { ok: true, job });
+    }
+
+    if (req.method === 'POST' && sub === '/jobs/claim') {
+      const b = await readBody(req);
+      const nodeId = b.node_id;
+      if (!nodeId) return sendJson(res, 400, { ok: false, error: '缺少 node_id' });
+      { const nn = room.nodes.get(nodeId); if (nn) { nn.lastSeen = now; nn.status = 'online'; } }
+      const match = room.jobs.find((j) => j.status === 'open' && ((j.targetNodeId && j.targetNodeId === nodeId) || (!j.targetNodeId && (!b.kind || j.targetKind === b.kind))));
+      if (!match) return sendJson(res, 200, { ok: true, job: null });
+      match.status = 'claimed';
+      match.leaseHolder = nodeId;
+      match.updatedAt = now;
+      return sendJson(res, 200, { ok: true, job: match });
+    }
+
+    const mSub = sub.match(/^\/jobs\/([^/]+)\/submit$/);
+    if (req.method === 'POST' && mSub) {
+      const job = room.jobs.find((j) => j.id === decodeURIComponent(mSub[1]));
+      if (!job) return sendJson(res, 404, { ok: false, error: '任务不存在' });
+      const b = await readBody(req);
+      const out = String(b.output_content || '');
+      const sha = crypto.createHash('sha256').update(out).digest('hex');
+      job.status = 'completed';
+      job.outputSha256 = sha;
+      job.outputContent = out;
+      job.outputPreview = out.slice(0, 240);
+      job.updatedAt = now;
+      const holder = b.node_id || job.leaseHolder;
+      if (holder && room.nodes.has(holder)) {
+        const node = room.nodes.get(holder);
+        node.inUsedK += Math.max(20, Math.round(Buffer.byteLength(out) / 10));
+        node.outUsedK += Math.max(15, Math.round(out.length / 8));
+      }
+      return sendJson(res, 200, { ok: true, job });
+    }
+
+    const mVer = sub.match(/^\/jobs\/([^/]+)\/verify$/);
+    if (req.method === 'POST' && mVer) {
+      const job = room.jobs.find((j) => j.id === decodeURIComponent(mVer[1]));
+      if (!job) return sendJson(res, 404, { ok: false, error: '任务不存在' });
+      job.status = 'verified';
+      job.updatedAt = now;
+      return sendJson(res, 200, { ok: true, job });
+    }
+
+    return sendJson(res, 404, { ok: false, error: 'Not found' });
+  } catch (err) {
+    return sendJson(res, 500, { ok: false, error: err.message || String(err) });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(JSON.stringify({ ok: true, service: 'agentpool-relay', url: `http://${HOST}:${PORT}` }));
+});
