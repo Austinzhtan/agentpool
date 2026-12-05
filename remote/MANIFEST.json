@@ -1,0 +1,10 @@
+{
+  "name": "agentpool-remote-kit",
+  "version": "0.8.3",
+  "purpose": "他机(朋友的 Agent)自助部署包：本地 HTML 控制台 + 零依赖 Worker，无需 clone 仓库",
+  "baseRaw": "https://raw.githubusercontent.com/Austinzhtan/agentpool/main/remote/",
+  "files": [
+    { "name": "console.html", "role": "本地控制台（保存到本地后用浏览器打开 file://，勿直接打开 raw 链接）" },
+    { "name": "worker.mjs",   "role": "后台 Worker：注册/心跳/领单/回传，Node>=18，零依赖" }
+  ]
+}
