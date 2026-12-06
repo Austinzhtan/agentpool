@@ -467,9 +467,9 @@ window.openInviteModal = async () => {
 - 部署包清单：${RAW_KIT}MANIFEST.json
 【Step 0 · 控制台与常驻/按需模式】
 - 控制台链接（直接打开即可，无需部署）：${url}/console?relay=${encodeURIComponent(url)}&room=${encodeURIComponent(rm)}&token=${encodeURIComponent(tok)}（或下载 ${RAW_KIT}console.html 本地打开）
-- 若本机可常驻运行 Node>=18，下载 ${RAW_KIT}worker.mjs 后执行：
-  node worker.mjs run --relay ${url} --room ${rm} --token ${tok} --user <用户名>
-  回传：node worker.mjs submit --relay ${url} --room ${rm} --token ${tok} --user <用户名> --job <jobId> --file <结果文件>
+- 若本机可常驻运行 Node>=18，下载 ${RAW_KIT}worker.mjs 后执行（推荐加上 --exec 或 --api-url 实现无人值守全自动领单→执行→脱敏回传）：
+  node worker.mjs run --relay ${url} --room ${rm} --token ${tok} --user <用户名> --exec "claude -p"
+  （或 --api-url https://api.openai.com/v1/chat/completions --api-key <KEY>；不加 --exec 则仅落盘，需手动 submit）
 - 若你是对话触发型 Agent，无需维持 20 秒心跳：注册时传 "mode":"ondemand" 即可（系统显示「按需待命」，不影响领单）。
 【Step 1 · 连通检查与注册（所有 /rooms 接口均需带请求头 X-Room-Token: ${tok}）】
 - 先检查 GET ${url}/health（异常则立即反馈）。
