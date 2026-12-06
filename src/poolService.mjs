@@ -93,6 +93,7 @@ export function updateSettings(partial = {}) {
     autoConductorSwitch: partial.autoConductorSwitch !== undefined ? Boolean(partial.autoConductorSwitch) : cur.autoConductorSwitch,
     relayUrl: partial.relayUrl !== undefined ? String(partial.relayUrl).trim() : (cur.relayUrl || ''),
     relayRoom: partial.relayRoom !== undefined ? String(partial.relayRoom).trim() : (cur.relayRoom || ''),
+    relayToken: partial.relayToken !== undefined ? String(partial.relayToken).trim() : (cur.relayToken || ''),
     relaySecret: partial.relaySecret !== undefined ? String(partial.relaySecret) : (cur.relaySecret || ''),
   };
   setMeta('app_settings', next);

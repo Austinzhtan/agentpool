@@ -13,6 +13,18 @@ function deriveKey(secret) {
   return crypto.createHash('sha256').update(String(secret)).digest();
 }
 
+export function computeHmac(key, id, checkpointId, payload) {
+  return crypto.createHmac('sha256', String(key)).update(`${id}|${checkpointId}|${payload}`).digest('hex');
+}
+
+function relayHeaders(s, jsonContent = false) {
+  const h = {};
+  if (jsonContent) h['Content-Type'] = 'application/json';
+  const tok = String(s.relayToken || '').trim();
+  if (tok) h['X-Room-Token'] = tok;
+  return h;
+}
+
 export function encryptText(plain, secret) {
   if (!secret) return String(plain ?? '');
   const iv = crypto.randomBytes(12);
@@ -49,6 +61,7 @@ export function getRelayStatus() {
     enabled: Boolean(relayUrl && relayRoom),
     relayUrl,
     relayRoom,
+    hasToken: Boolean(s.relayToken),
     e2ee: Boolean(s.relaySecret),
     ...relayState,
   };
@@ -62,9 +75,11 @@ export async function pushJobToRelay(job) {
   try {
     const encrypted = Boolean(s.relaySecret);
     const payload = encrypted ? encryptText(job.content || '', s.relaySecret) : (job.content || '');
+    const hmacKey = String(s.relayToken || s.relaySecret || '').trim();
+    const inputHmac = hmacKey ? computeHmac(hmacKey, job.id, job.checkpoint_id, payload) : '';
     const res = await fetch(`${base}/rooms/${encodeURIComponent(room)}/jobs`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: relayHeaders(s, true),
       body: JSON.stringify({
         id: job.id,
         title: job.title,
@@ -73,6 +88,7 @@ export async function pushJobToRelay(job) {
         from_node: job.from_node || '本机主控',
         checkpoint_id: job.checkpoint_id,
         input_sha256: job.input_sha256 || '',
+        input_hmac: inputHmac,
         payload,
         encrypted,
       }),
@@ -95,7 +111,7 @@ export async function syncRelayOnce() {
     return null;
   }
   try {
-    const res = await fetch(`${base}/rooms/${encodeURIComponent(room)}/overview`);
+    const res = await fetch(`${base}/rooms/${encodeURIComponent(room)}/overview`, { headers: relayHeaders(s, false) });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
 

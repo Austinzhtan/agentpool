@@ -45,7 +45,7 @@ function mapRemoteNode(n, cutoff) {
     maxK: n.max_k ?? 4000,
     inUsedK: n.in_used_k ?? 0,
     outUsedK: n.out_used_k ?? 0,
-    status: Date.parse(n.last_seen) >= cutoff ? 'online' : 'offline',
+    status: Date.parse(n.last_seen) >= cutoff ? 'online' : (n.status === 'ondemand' ? 'ondemand' : 'offline'),
     lastSeen: n.last_seen,
     capabilities: JSON.parse(n.capabilities_json || '[]'),
   };

@@ -10,7 +10,7 @@ export const DB_PATH = path.join(DATA_DIR, 'agentpool.db');
 export const BUNDLE_DIR = path.resolve(process.env.BUNDLE_DIR || path.join(ROOT_DIR, '.agentpool'));
 
 export const APP_NAME = 'agentpool';
-export const APP_VERSION = '0.8.3';
+export const APP_VERSION = '0.8.4';
 export const PROJECT_NAME = process.env.PROJECT_NAME || path.basename(ROOT_DIR);
 
 export const PORT = Number(process.env.PORT || 4320);
@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS = {
   autoConductorSwitch: true,       // 允许主控自动切换接管
   relayUrl: 'https://relay.publicagentpool.top', // 长期跨机中继 Relay 地址（默认公共中继，可改私有）
   relayRoom: '',                   // 固定房间码
+  relayToken: '',                  // 房间访问令牌 X-Room-Token，防未授权读写
   relaySecret: '',                 // 房间端到端加密密钥（可选）
 };
 
