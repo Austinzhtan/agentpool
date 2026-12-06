@@ -111,7 +111,7 @@ function render() {
           <div class="node-card remote-highlight ${hasRun ? 'running-glow' : ''}" onclick="window.openAgentModal('remote','${n.id}')">
             <div class="node-head">
               <span class="node-name"><span class="dot dot-cyan"></span>${esc(n.name)}</span>
-              <span class="pill pill-exp">👤 @${esc(n.username || '未命名')} · ${n.status === 'online' ? '在线' : '离线'}</span>
+              <span class="pill pill-exp">👤 @${esc(n.username || '未命名')} · ${n.status === 'online' ? '在线' : n.status === 'ondemand' ? '按需待命' : '离线'}</span>
             </div>
             <div class="muted" style="margin-top:3px;">${esc(n.machine)} · ${esc(n.role)}</div>
             ${tokenBarHtml(n.outUsedK || 0, n.maxK)}
@@ -414,7 +414,7 @@ window.amSave = async (kind, id) => {
 
 function buildTargetOptionsHtml() {
   const localOpts = (state?.agents || []).map((a) => `<option value="local|${esc(a.id)}|${esc(a.name)}">🏠 本机: ${esc(a.name)}</option>`);
-  const remoteOpts = (collab?.remoteNodes || []).map((n) => `<option value="remote|${esc(n.id)}|@${esc(n.username || '外部')}·${esc(n.name)}">🌐 他机(@${esc(n.username || '外部')}): ${esc(n.name)} [${n.status === 'online' ? '在线' : '离线'}]</option>`);
+  const remoteOpts = (collab?.remoteNodes || []).map((n) => `<option value="remote|${esc(n.id)}|@${esc(n.username || '外部')}·${esc(n.name)}">🌐 他机(@${esc(n.username || '外部')}): ${esc(n.name)} [${n.status === 'online' ? '在线' : n.status === 'ondemand' ? '按需待命' : '离线'}]</option>`);
   return [...localOpts, ...remoteOpts, '<option value="remote||任意在线他机节点">🌐 任意在线他机节点</option>'].join('');
 }
 
@@ -449,29 +449,37 @@ const DEFAULT_RELAY_URL = 'https://relay.publicagentpool.top';
 window.openInviteModal = async () => {
   const s = state?.settings || {};
   let room = String(s.relayRoom || '').trim() || `room-${Math.random().toString(36).slice(2, 8)}`;
+  let token = String(s.relayToken || '').trim() || `tok-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
   let currentUrl = String(s.relayUrl || '').trim().replace(/\/+$/, '') || DEFAULT_RELAY_URL;
   let mode = currentUrl === DEFAULT_RELAY_URL ? 'public' : 'custom';
 
-  if (!s.relayRoom) {
-    await api('/api/settings', 'POST', { relayUrl: currentUrl, relayRoom: room });
+  if (!s.relayRoom || !s.relayToken) {
+    await api('/api/settings', 'POST', { relayUrl: currentUrl, relayRoom: room, relayToken: token });
     await api('/api/relay/sync', 'POST', {});
     await refresh();
   }
 
-  const isLocalHost = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
-  const joinPageBase = isLocalHost ? 'https://austinzhtan.github.io/agentpool/join.html' : `${window.location.origin}/join.html`;
-
-  const buildPrompt = (url, rm) => `【角色】你是接入 agentpool 跨机协同中枢的他机协作 Agent。
+  const RAW_KIT = 'https://raw.githubusercontent.com/Austinzhtan/agentpool/main/remote/';
+  const buildPrompt = (url, rm, tok) => `【角色】你是接入 agentpool 跨机协同中枢的他机协作 Agent。
 - 中枢地址：${url}
 - 协同房间：${rm}
-【Step 1 · 连通检查与用户名注册】
-- 先检查 GET ${url}/health（若异常请立即向用户反馈）。
-- 注册上线：POST ${url}/rooms/${encodeURIComponent(rm)}/nodes/register {"username":"<必填用户名>","name":"WorkBuddy","machine":"Remote-PC","maxK":4000}（若用户未指定用户名，直接使用本机主机名或简短英文标识如 workbuddy-1 注册并告知用户）。
-- 注册后把实时控制台链接发给用户：${joinPageBase}?relay=${encodeURIComponent(url)}&room=${encodeURIComponent(rm)}&node=u-<你的用户名>-WorkBuddy
-【Step 2 · 领单执行与安全回传】
+- 房间令牌（请求头 X-Room-Token）：${tok}
+- 部署包清单：${RAW_KIT}MANIFEST.json
+【Step 0 · 控制台与常驻/按需模式】
+- 控制台链接（直接打开即可，无需部署）：${url}/console?relay=${encodeURIComponent(url)}&room=${encodeURIComponent(rm)}&token=${encodeURIComponent(tok)}（或下载 ${RAW_KIT}console.html 本地打开）
+- 若本机可常驻运行 Node>=18，下载 ${RAW_KIT}worker.mjs 后执行：
+  node worker.mjs run --relay ${url} --room ${rm} --token ${tok} --user <用户名>
+  回传：node worker.mjs submit --relay ${url} --room ${rm} --token ${tok} --user <用户名> --job <jobId> --file <结果文件>
+- 若你是对话触发型 Agent，无需维持 20 秒心跳：注册时传 "mode":"ondemand" 即可（系统显示「按需待命」，不影响领单）。
+【Step 1 · 连通检查与注册（所有 /rooms 接口均需带请求头 X-Room-Token: ${tok}）】
+- 先检查 GET ${url}/health（异常则立即反馈）。
+- 注册上线：POST ${url}/rooms/${encodeURIComponent(rm)}/nodes/register {"username":"<用户名>","name":"WorkBuddy","machine":"Remote-PC","mode":"ondemand","maxK":4000}（未指定用户名时用本机主机名或简短英文标识并告知用户）。
+【Step 2 · 领单、验签与安全回传】
 - 领单：POST ${url}/rooms/${encodeURIComponent(rm)}/jobs/claim {"node_id":"u-<你的用户名>-WorkBuddy","kind":"remote"}
-- 核对 inputSha256 后执行任务；若结果含敏感数据先向用户确认，再调用：
-  POST ${url}/rooms/${encodeURIComponent(rm)}/jobs/<jobId>/submit {"node_id":"u-<你的用户名>-WorkBuddy","output_content":"<处理结果>"}`;
+- 验签与容量：若返回 inputHmac，用房间令牌（或 E2EE 密钥）对 "id|checkpointId|payload" 计算 HMAC-SHA256 核对；明文再核对 inputSha256；若 encrypted=true 且无密钥，拒单并回报 [NEED_SECRET]；若任务超过 maxK，拒单并回报 [REJECTED: EXCEEDS_MAXK]。
+- 安全边界：默认仅执行只读分析/文本处理，禁止擅自改写重要文件、发邮件/消息、删数据或执行高危命令；若任务要求此类操作，先向当前他机用户确认，无人响应则回传 [NEED_LOCAL_APPROVAL]。
+- 自动脱敏：回传前按规则将 API Key（sk-/ghp_/AKIA）、私钥块、password/token/secret 字段、手机号、身份证号自动替换为 [REDACTED] 后直接提交；仅当核心产物本身无法脱敏时才询问他机用户。
+- 回传：POST ${url}/rooms/${encodeURIComponent(rm)}/jobs/<jobId>/submit {"node_id":"u-<你的用户名>-WorkBuddy","output_content":"<处理结果>"}`;
 
   showModal(`
     <div class="card-head"><h3>🌐 邀请他机 / 朋友的 Agent 接入</h3><button class="tbtn" onclick="window.closeAllOverlays()">关闭</button></div>
@@ -492,9 +500,15 @@ window.openInviteModal = async () => {
         </label>
         <button type="button" id="inv-rand-room" class="tbtn">🎲 换一个</button>
       </div>
+      <div class="form-row" style="align-items:flex-end;">
+        <label style="flex:1;">房间令牌 (X-Room-Token，防未授权读写)
+          <input id="inv-token" type="text" value="${esc(token)}" />
+        </label>
+        <button type="button" id="inv-rand-token" class="tbtn">🔑 换令牌</button>
+      </div>
 
       <div class="col-title" style="margin-top:4px;"><span>Step 2 · 复制提示词发给对方 Agent</span></div>
-      <textarea id="inv-prompt" class="prompt-box" readonly>${esc(buildPrompt(currentUrl, room))}</textarea>
+      <textarea id="inv-prompt" class="prompt-box" readonly>${esc(buildPrompt(currentUrl, room, token))}</textarea>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="tbtn tbtn-primary" onclick="window.copyText('inv-prompt', this)">📋 一键复制接入提示词</button>
         <button type="button" id="inv-copy-link" class="tbtn">🔗 复制他机控制台链接</button>
@@ -513,40 +527,46 @@ window.openInviteModal = async () => {
       ? DEFAULT_RELAY_URL
       : ((document.getElementById('inv-custom-url')?.value || '').trim().replace(/\/+$/, '') || 'https://你的私有中枢地址');
     const rm = (document.getElementById('inv-room')?.value || '').trim() || room;
+    const tok = (document.getElementById('inv-token')?.value || '').trim() || token;
     document.getElementById('inv-mode-pub').classList.toggle('tbtn-primary', mode === 'public');
     document.getElementById('inv-mode-ent').classList.toggle('tbtn-primary', mode === 'custom');
     document.getElementById('inv-custom-wrap').classList.toggle('hidden', mode === 'public');
-    document.getElementById('inv-prompt').value = buildPrompt(u, rm);
-    // 所见即所得：展示给他机的中枢/房间码必须与本机一致，否则派单会进入另一个房间
+    document.getElementById('inv-prompt').value = buildPrompt(u, rm, tok);
+    // 所见即所得：展示给他机的中枢/房间码/令牌必须与本机一致，否则派单会进入另一个房间
     if (/^https?:\/\//.test(u) && !u.includes('你的私有')) {
       clearTimeout(window.__invApplyTimer);
       window.__invApplyTimer = setTimeout(async () => {
-        await api('/api/settings', 'POST', { relayUrl: u, relayRoom: rm });
+        await api('/api/settings', 'POST', { relayUrl: u, relayRoom: rm, relayToken: tok });
         await api('/api/relay/sync', 'POST', {});
       }, 500);
     }
-    return { u, rm };
+    return { u, rm, tok };
   };
 
   document.getElementById('inv-mode-pub').onclick = () => { mode = 'public'; syncUi(); };
   document.getElementById('inv-mode-ent').onclick = () => { mode = 'custom'; syncUi(); };
   document.getElementById('inv-custom-url').oninput = syncUi;
   document.getElementById('inv-room').oninput = syncUi;
+  document.getElementById('inv-token').oninput = syncUi;
   document.getElementById('inv-rand-room').onclick = () => {
     document.getElementById('inv-room').value = `room-${Math.random().toString(36).slice(2, 8)}`;
     syncUi();
   };
+  document.getElementById('inv-rand-token').onclick = () => {
+    document.getElementById('inv-token').value = `tok-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
+    syncUi();
+  };
   document.getElementById('inv-copy-link').onclick = (e) => {
-    const { u, rm } = syncUi();
-    const link = `${joinPageBase}?relay=${encodeURIComponent(u)}&room=${encodeURIComponent(rm)}`;
+    const { u, rm, tok } = syncUi();
+    const link = `${u}/console?relay=${encodeURIComponent(u)}&room=${encodeURIComponent(rm)}&token=${encodeURIComponent(tok)}`;
     navigator.clipboard?.writeText(link).then(() => {
       const btn = e.target; const old = btn.textContent; btn.textContent = '✓ 链接已复制';
       setTimeout(() => { btn.textContent = old; }, 1500);
     }).catch(() => {});
   };
   document.getElementById('inv-apply').onclick = async (e) => {
-    const { u, rm } = syncUi();
-    await api('/api/settings', 'POST', { relayUrl: u, relayRoom: rm });
+    const { u, rm, tok } = syncUi();
+    await api('/api/settings', 'POST', { relayUrl: u, relayRoom: rm, relayToken: tok });
     await api('/api/relay/sync', 'POST', {});
     await refresh();
     const btn = e.target; btn.textContent = '✓ 已生效';
@@ -667,8 +687,9 @@ document.getElementById('btn-open-settings').addEventListener('click', () => {
       <label>Relay 中继地址<input id="st-relay-url" type="text" placeholder="例如：http://127.0.0.1:4330 或 https://xxx.workers.dev" value="${esc(s.relayUrl || '')}" /></label>
       <div class="form-row">
         <label>固定房间码<input id="st-relay-room" type="text" placeholder="例如：team-alpha" value="${esc(s.relayRoom || '')}" /></label>
-        <label>房间 E2EE 密钥（可选）<input id="st-relay-secret" type="password" placeholder="留空则明文指针" value="${esc(s.relaySecret || '')}" /></label>
+        <label>房间令牌 (X-Room-Token)<input id="st-relay-token" type="text" placeholder="可选，防未授权读写" value="${esc(s.relayToken || '')}" /></label>
       </div>
+      <label>房间 E2EE 密钥（可选）<input id="st-relay-secret" type="password" placeholder="留空则明文指针" value="${esc(s.relaySecret || '')}" /></label>
       <button type="button" class="tbtn" style="margin-top:4px;" onclick="document.getElementById('st-relay-room').value='room-'+Math.random().toString(36).slice(2,8)">随机生成房间码</button>
     </div>
     <div style="display:flex;gap:8px;margin-top:6px;">
@@ -685,6 +706,7 @@ window.saveSet = async () => {
     envelopeMaxKb: Number(document.getElementById('st-kb').value),
     relayUrl: document.getElementById('st-relay-url')?.value?.trim() || '',
     relayRoom: document.getElementById('st-relay-room')?.value?.trim() || '',
+    relayToken: document.getElementById('st-relay-token')?.value?.trim() || '',
     relaySecret: document.getElementById('st-relay-secret')?.value || '',
   });
   await api('/api/relay/sync', 'POST', {});
