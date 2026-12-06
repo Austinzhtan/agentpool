@@ -1,22 +1,35 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 
 const PORT = Number(process.env.PORT || 4330);
 const HOST = process.env.HOST || '0.0.0.0';
 const rooms = new Map();
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Room-Token',
+};
+
 function getRoom(roomId) {
   const key = String(roomId || 'default').trim() || 'default';
-  if (!rooms.has(key)) rooms.set(key, { nodes: new Map(), jobs: [] });
+  if (!rooms.has(key)) rooms.set(key, { token: '', nodes: new Map(), jobs: [] });
   return rooms.get(key);
+}
+
+function extractToken(req, url) {
+  const h = req.headers['x-room-token'];
+  if (h) return String(h).trim();
+  const auth = String(req.headers['authorization'] || '');
+  if (auth.toLowerCase().startsWith('bearer ')) return auth.slice(7).trim();
+  return String(url.searchParams.get('token') || '').trim();
 }
 
 function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    ...CORS_HEADERS,
   });
   res.end(JSON.stringify(data));
 }
@@ -29,11 +42,19 @@ async function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === 'OPTIONS') return sendJson(res, 204, {});
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, CORS_HEADERS);
+    return res.end();
+  }
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const p = url.pathname;
 
   try {
+    if (req.method === 'GET' && (p === '/console' || p === '/')) {
+      const html = fs.readFileSync(new URL('../remote/console.html', import.meta.url), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+      return res.end(html);
+    }
     if (req.method === 'GET' && p === '/health') {
       return sendJson(res, 200, { ok: true, service: 'agentpool-relay', rooms: rooms.size });
     }
@@ -43,13 +64,18 @@ const server = http.createServer(async (req, res) => {
     const roomId = decodeURIComponent(m[1]);
     const sub = m[2];
     const room = getRoom(roomId);
+    const reqToken = extractToken(req, url);
+    if (!room.token && reqToken) room.token = reqToken;
+    if (room.token && reqToken !== room.token) {
+      return sendJson(res, 401, { ok: false, error: '无效或缺失房间令牌 (X-Room-Token)' });
+    }
     const now = new Date().toISOString();
     const cutoff = Date.now() - 90000;
 
     if (req.method === 'GET' && sub === '/overview') {
       const remoteNodes = Array.from(room.nodes.values()).map((n) => ({
         ...n,
-        status: Date.parse(n.lastSeen) >= cutoff ? 'online' : 'offline',
+        status: Date.parse(n.lastSeen) >= cutoff ? 'online' : (n.mode === 'ondemand' ? 'ondemand' : 'offline'),
       }));
       return sendJson(res, 200, { ok: true, room: roomId, remoteNodes, jobs: room.jobs });
     }
@@ -68,6 +94,7 @@ const server = http.createServer(async (req, res) => {
         kind: 'remote',
         machine: b.machine || prev?.machine || 'Remote-PC',
         role: b.role || prev?.role || '本机与他机双向（用于本机+用于他机）',
+        mode: b.mode === 'ondemand' ? 'ondemand' : (prev?.mode || 'resident'),
         minK: Number(b.minK) || prev?.minK || 20,
         maxK: Number(b.maxK) || prev?.maxK || 4000,
         inUsedK: prev?.inUsedK || 0,
@@ -112,7 +139,9 @@ const server = http.createServer(async (req, res) => {
         fromNode: b.from_node || '本机主控',
         checkpointId: b.checkpoint_id || `CP-${Math.floor(1000 + Math.random() * 9000)}`,
         inputSha256: b.input_sha256 || '',
+        inputHmac: String(b.input_hmac || ''),
         payload: b.payload || b.content || '',
+        estK: Math.max(1, Math.ceil(String(b.payload || b.content || '').length / 4000)),
         encrypted: Boolean(b.encrypted),
         status: 'open',
         leaseHolder: null,
@@ -132,8 +161,17 @@ const server = http.createServer(async (req, res) => {
       const nodeId = b.node_id;
       if (!nodeId) return sendJson(res, 400, { ok: false, error: '缺少 node_id' });
       { const nn = room.nodes.get(nodeId); if (nn) { nn.lastSeen = now; nn.status = 'online'; } }
-      const match = room.jobs.find((j) => j.status === 'open' && ((j.targetNodeId && j.targetNodeId === nodeId) || (!j.targetNodeId && (!b.kind || j.targetKind === b.kind))));
-      if (!match) return sendJson(res, 200, { ok: true, job: null });
+      const nodeMaxK = Number(room.nodes.get(nodeId)?.maxK) || 4000;
+      let oversized = null;
+      const match = room.jobs.find((j) => {
+        if (j.status !== 'open') return false;
+        const targetOk = (j.targetNodeId && j.targetNodeId === nodeId) || (!j.targetNodeId && (!b.kind || j.targetKind === b.kind));
+        if (!targetOk) return false;
+        const estK = j.estK || Math.max(1, Math.ceil(String(j.payload || '').length / 4000));
+        if (estK > nodeMaxK) { if (!oversized) oversized = { id: j.id, estK, maxK: nodeMaxK }; return false; }
+        return true;
+      });
+      if (!match) return sendJson(res, 200, oversized ? { ok: true, job: null, skippedOversized: oversized } : { ok: true, job: null });
       match.status = 'claimed';
       match.leaseHolder = nodeId;
       match.updatedAt = now;
