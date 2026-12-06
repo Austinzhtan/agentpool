@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.5 — 无人值守自动执行、租约超时回收与结果回流对话框
+- **解决僵尸任务 Bug**：Relay 新增 `LEASE_TIMEOUT_MS`（默认 5 分钟）租约超时自动回收为 `open`，并新增 `POST /jobs/:id/release` 释放接口；`remote/console.html` 增加「释放回队列」与行内「释放」按钮（`relay/server.mjs`、`relay/cloudflare-worker.js`、`remote/console.html`）。
+- **无人值守自动执行闭环 (`remote/worker.mjs`)**：新增 `--exec "<命令>"`（支持 `claude -p` / `codex exec` / `gemini -p` / 任意脚本）与 `--api-url`（OpenAI 兼容接口），实现自动领单 → 验签 → 调用 AI 执行 → 自动正则脱敏 → 自动 `submit` 回传；执行失败自动释放任务回队列。
+- **结果自动回流本机对话框 (`src/relayClient.mjs`)**：Relay 任务验收完成后自动写入 `chat_messages`，本机主控对话框直接可见他机回馈。
+
 ## v0.8.4 — 控制台直连修复、房间鉴权、HMAC 验签与按需模式
 - **修复浏览器 CORS 预检 500 (Error 1101)**：`OPTIONS` 预检响应改为 `204` 空响应体（`relay/cloudflare-worker.js`、`relay/server.mjs`），放行 `X-Room-Token` / `Authorization`。
 - **Relay 直接托管控制台 `/console`**：中枢直接提供 `GET /console` 页面（与 `remote/console.html` 同步），不再依赖 `github.io` 404 页面。
