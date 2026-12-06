@@ -135,6 +135,8 @@ export async function syncRelayOnce() {
           events.push({ time: new Date().toTimeString().slice(0, 8), actor: '自动验收', message: 'Relay 回传 SHA-256 校验通过，任务已自动完成' });
           db.prepare('UPDATE tasks SET status = ?, blob_sha256 = ?, events_json = ?, feedback_summary = ? WHERE id = ?')
             .run('done', j.outputSha256 || task.blob_sha256, JSON.stringify(events), fb, task.id);
+          db.prepare('INSERT INTO chat_messages (role, target_agent, content, task_id, created_at) VALUES (?, ?, ?, ?, ?)')
+            .run('agent', j.leaseHolder || 'Relay他机', `✓ [${j.checkpointId}] 他机已完成并返回结果：\n${String(outText).slice(0, 1500)}`, task.id, new Date().toTimeString().slice(0, 8));
         }
       }
     }
