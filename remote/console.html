@@ -3,16 +3,22 @@
 <style>
 :root{color-scheme:dark}body{margin:0;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;background:#0b1020;color:#dbe4ff}
 header{padding:12px 18px;background:#111a33;border-bottom:1px solid #22305c;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-h1{font-size:16px;margin:0}.pill{padding:2px 10px;border-radius:99px;background:#1c2a55;font-size:12px}.ok{color:#3ddc97}.bad{color:#ff6b6b}
+h1{font-size:16px;margin:0}.pill{padding:2px 10px;border-radius:99px;background:#1c2a55;font-size:12px}.ok{color:#3ddc97}.warn{color:#f5b841}.bad{color:#ff6b6b}
 main{padding:16px;display:grid;gap:14px;max-width:960px;margin:auto}.card{background:#111a33;border:1px solid #22305c;border-radius:10px;padding:14px}
 h3{margin:0 0 8px;font-size:14px;color:#7fd4ff}input,textarea{background:#0b1020;color:#dbe4ff;border:1px solid #2c3d73;border-radius:6px;padding:6px 8px;width:100%;box-sizing:border-box}
-.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}label{font-size:12px;color:#8fa0d0}button{background:#2a6df4;color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}@media(max-width:720px){.row{grid-template-columns:repeat(2,1fr)}}
+label{font-size:12px;color:#8fa0d0}button{background:#2a6df4;color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer}
 table{width:100%;border-collapse:collapse}td,th{padding:5px 6px;border-bottom:1px solid #1d2a52;text-align:left;font-size:13px}.muted{color:#8fa0d0;font-size:12px}
 </style></head><body>
 <header><h1>agentpool · 他机本地控制台</h1><span id="hub" class="pill">中枢：检测中…</span><span id="me" class="pill">本节点：未绑定</span><span id="tick" class="muted"></span></header>
 <main>
-<div class="card"><h3>连接参数（自动记忆；也可用 ?relay=&room=&node= 打开）</h3>
-<div class="row"><label>中枢地址<input id="relay" value="https://relay.publicagentpool.top"></label><label>房间码<input id="room"></label><label>我的节点 ID<input id="node" placeholder="u-用户名-WorkBuddy"></label></div>
+<div class="card"><h3>连接参数（自动记忆；也可用 ?relay=&amp;room=&amp;token=&amp;node= 打开）</h3>
+<div class="row">
+  <label>中枢地址<input id="relay" value="https://relay.publicagentpool.top"></label>
+  <label>房间码<input id="room"></label>
+  <label>房间令牌 (X-Room-Token)<input id="token" placeholder="可选，防未授权读写"></label>
+  <label>我的节点 ID<input id="node" placeholder="u-用户名-WorkBuddy"></label>
+</div>
 <p class="muted">页面每 3 秒轮询一次 /overview；填了节点 ID 后每 8 秒自动发送心跳（保持在线）。</p></div>
 <div class="card"><h3>房间内节点</h3><table id="nodes"><tr><td class="muted">暂无数据</td></tr></table></div>
 <div class="card"><h3>任务队列</h3><table id="jobs"><tr><td class="muted">暂无数据</td></tr></table></div>
@@ -22,22 +28,28 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 6px;border-bottom:1p
 </main>
 <script>
 const $=id=>document.getElementById(id),q=new URLSearchParams(location.search);
-for(const k of ['relay','room','node']){const v=q.get(k)||localStorage.getItem('ap_'+k);if(v)$(k).value=v;$(k).oninput=()=>localStorage.setItem('ap_'+k,$(k).value)}
+for(const k of ['relay','room','token','node']){const v=q.get(k)||localStorage.getItem('ap_'+k);if(v)$(k).value=v;$(k).oninput=()=>localStorage.setItem('ap_'+k,$(k).value)}
 const base=()=>$('relay').value.replace(/\/+$/,'')+'/rooms/'+encodeURIComponent($('room').value.trim());
-const post=(p,b)=>fetch(base()+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json());
+const authHdr=()=>{const t=$('token').value.trim();return t?{'X-Room-Token':t}:{}};
+const post=(p,b)=>fetch(base()+p,{method:'POST',headers:{'Content-Type':'application/json',...authHdr()},body:JSON.stringify(b||{})}).then(r=>r.json());
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const statusBadge=(st)=>st==='online'?['ok','在线']:st==='ondemand'?['warn','按需待命']:['bad','离线'];
 async function poll(){
  try{const h=await fetch($('relay').value.replace(/\/+$/,'')+'/health').then(r=>r.json());$('hub').innerHTML='中枢：<b class="'+(h.ok?'ok':'bad')+'">'+(h.ok?'正常':'异常')+'</b>'}catch(e){$('hub').innerHTML='中枢：<b class="bad">不可达</b>'}
  if(!$('room').value.trim())return;
- try{const d=await fetch(base()+'/overview').then(r=>r.json());
-  $('nodes').innerHTML='<tr><th>节点</th><th>用户</th><th>状态</th><th>最后在线</th></tr>'+(d.remoteNodes||[]).map(n=>'<tr><td>'+esc(n.id)+'</td><td>@'+esc(n.username)+'</td><td class="'+(n.status==='online'?'ok':'bad')+'">'+(n.status==='online'?'在线':'离线')+'</td><td>'+Math.round((Date.now()-Date.parse(n.lastSeen))/1000)+' 秒前</td></tr>').join('');
+ try{
+  const res=await fetch(base()+'/overview',{headers:authHdr()});
+  if(res.status===401){$('tick').textContent='鉴权失败 (401)：请填写正确的房间令牌 X-Room-Token';return}
+  const d=await res.json();
+  $('nodes').innerHTML='<tr><th>节点</th><th>用户</th><th>状态</th><th>最后在线</th></tr>'+(d.remoteNodes||[]).map(n=>{const [cls,txt]=statusBadge(n.status);return '<tr><td>'+esc(n.id)+'</td><td>@'+esc(n.username)+'</td><td class="'+cls+'">'+txt+'</td><td>'+Math.round((Date.now()-Date.parse(n.lastSeen))/1000)+' 秒前</td></tr>'}).join('');
   $('jobs').innerHTML=(d.jobs||[]).length?'<tr><th>ID</th><th>标题</th><th>目标</th><th>状态</th></tr>'+d.jobs.map(j=>'<tr><td>'+esc(j.id)+'</td><td>'+esc(j.title)+'</td><td>'+esc(j.targetNodeId||j.targetKind)+'</td><td>'+esc(j.status)+'</td></tr>').join(''):'<tr><td class="muted">房间内暂无任务（若主控端说已派单，请核对房间码是否一致）</td></tr>';
-  const me=(d.remoteNodes||[]).find(n=>n.id===$('node').value.trim());$('me').innerHTML='本节点：'+(me?('<b class="'+(me.status==='online'?'ok':'bad')+'">'+(me.status==='online'?'在线':'离线')+'</b>'):'未登记');
+  const me=(d.remoteNodes||[]).find(n=>n.id===$('node').value.trim());
+  if(me){const [cls,txt]=statusBadge(me.status);$('me').innerHTML='本节点：<b class="'+cls+'">'+txt+'</b>'}else{$('me').innerHTML='本节点：未登记'}
   $('tick').textContent='更新于 '+new Date().toLocaleTimeString();
  }catch(e){$('tick').textContent='读取失败：'+e.message}
 }
 setInterval(poll,3000);poll();
 setInterval(()=>{if($('node').value.trim()&&$('room').value.trim())post('/nodes/'+encodeURIComponent($('node').value.trim())+'/heartbeat').catch(()=>{})},8000);
-$('claim').onclick=async()=>{const r=await post('/jobs/claim',{node_id:$('node').value.trim(),kind:'remote'});$('claimres').textContent=r.job?('已领取 '+r.job.id):'暂无可领任务';if(r.job){$('jid').value=r.job.id;$('out').placeholder='任务内容：'+String(r.job.payload).slice(0,200)}};
+$('claim').onclick=async()=>{const r=await post('/jobs/claim',{node_id:$('node').value.trim(),kind:'remote'});$('claimres').textContent=r.job?('已领取 '+r.job.id):r.skippedOversized?('有任务('+r.skippedOversized.id+')超容量 '+r.skippedOversized.estK+'K>'+r.skippedOversized.maxK+'K'):'暂无可领任务';if(r.job){$('jid').value=r.job.id;$('out').placeholder='任务内容：'+String(r.job.payload).slice(0,200)}};
 $('submit').onclick=async()=>{const r=await post('/jobs/'+encodeURIComponent($('jid').value.trim())+'/submit',{node_id:$('node').value.trim(),output_content:$('out').value});$('subres').textContent=r.ok?'已提交 '+r.job.status:'失败：'+(r.error||'')};
 </script></body></html>

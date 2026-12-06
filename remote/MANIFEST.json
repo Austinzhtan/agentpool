@@ -1,10 +1,10 @@
 {
   "name": "agentpool-remote-kit",
-  "version": "0.8.3",
-  "purpose": "他机(朋友的 Agent)自助部署包：本地 HTML 控制台 + 零依赖 Worker，无需 clone 仓库",
+  "version": "0.8.4",
+  "purpose": "他机(朋友的 Agent)自助部署包：本地 HTML 控制台 + 零依赖 Worker，无需 clone 仓库（亦可直接访问中枢托管的 /console）",
   "baseRaw": "https://raw.githubusercontent.com/Austinzhtan/agentpool/main/remote/",
   "files": [
-    { "name": "console.html", "role": "本地控制台（保存到本地后用浏览器打开 file://，勿直接打开 raw 链接）" },
-    { "name": "worker.mjs",   "role": "后台 Worker：注册/心跳/领单/回传，Node>=18，零依赖" }
+    { "name": "console.html", "role": "本地控制台（支持 X-Room-Token 鉴权、按需待命状态、轮询 /overview、自动心跳、手动领单/回传；亦可直接访问中枢 /console）" },
+    { "name": "worker.mjs",   "role": "后台 Worker：支持 --token、--mode resident|ondemand、HMAC-SHA256 验签、E2EE 解密、超容量跳过与提交前自动脱敏，Node>=18 零依赖" }
   ]
 }
