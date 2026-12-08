@@ -23,7 +23,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:5px 6px;border-bottom:1p
 <div class="card"><h3>房间内节点</h3><table id="nodes"><tr><td class="muted">暂无数据</td></tr></table></div>
 <div class="card"><h3>任务队列</h3><table id="jobs"><tr><td class="muted">暂无数据</td></tr></table></div>
 <div class="card"><h3>手动领单 / 回传</h3>
-<button id="claim">领取一个任务</button> <span id="claimres" class="muted"></span>
+<button id="claim">手动接管领取</button> <button id="release" style="background:#3a4a7a">释放回队列</button> <span id="claimres" class="muted">（若已启动 worker.mjs 自动执行，无需手动点领取）</span>
 <p><label>任务 ID<input id="jid"></label></p><p><label>处理结果<textarea id="out" rows="4"></textarea></label></p><button id="submit">提交结果</button> <span id="subres" class="muted"></span></div>
 </main>
 <script>
@@ -42,7 +42,7 @@ async function poll(){
   if(res.status===401){$('tick').textContent='鉴权失败 (401)：请填写正确的房间令牌 X-Room-Token';return}
   const d=await res.json();
   $('nodes').innerHTML='<tr><th>节点</th><th>用户</th><th>状态</th><th>最后在线</th></tr>'+(d.remoteNodes||[]).map(n=>{const [cls,txt]=statusBadge(n.status);return '<tr><td>'+esc(n.id)+'</td><td>@'+esc(n.username)+'</td><td class="'+cls+'">'+txt+'</td><td>'+Math.round((Date.now()-Date.parse(n.lastSeen))/1000)+' 秒前</td></tr>'}).join('');
-  $('jobs').innerHTML=(d.jobs||[]).length?'<tr><th>ID</th><th>标题</th><th>目标</th><th>状态</th></tr>'+d.jobs.map(j=>'<tr><td>'+esc(j.id)+'</td><td>'+esc(j.title)+'</td><td>'+esc(j.targetNodeId||j.targetKind)+'</td><td>'+esc(j.status)+'</td></tr>').join(''):'<tr><td class="muted">房间内暂无任务（若主控端说已派单，请核对房间码是否一致）</td></tr>';
+  $('jobs').innerHTML=(d.jobs||[]).length?'<tr><th>ID</th><th>标题</th><th>目标</th><th>状态</th><th>操作</th></tr>'+d.jobs.map(j=>'<tr><td>'+esc(j.id)+'</td><td>'+esc(j.title)+'</td><td>'+esc(j.targetNodeId||j.targetKind)+'</td><td>'+esc(j.status)+'</td><td>'+(j.status==='claimed'?'<button onclick="relJob(\''+esc(j.id)+'\')">释放</button>':'')+'</td></tr>').join(''):'<tr><td class="muted">房间内暂无任务（若主控端说已派单，请核对房间码是否一致）</td></tr>';
   const me=(d.remoteNodes||[]).find(n=>n.id===$('node').value.trim());
   if(me){const [cls,txt]=statusBadge(me.status);$('me').innerHTML='本节点：<b class="'+cls+'">'+txt+'</b>'}else{$('me').innerHTML='本节点：未登记'}
   $('tick').textContent='更新于 '+new Date().toLocaleTimeString();
@@ -50,6 +50,8 @@ async function poll(){
 }
 setInterval(poll,3000);poll();
 setInterval(()=>{if($('node').value.trim()&&$('room').value.trim())post('/nodes/'+encodeURIComponent($('node').value.trim())+'/heartbeat').catch(()=>{})},8000);
+window.relJob=async(id)=>{const r=await post('/jobs/'+encodeURIComponent(id)+'/release',{});$('claimres').textContent=r.ok?('已释放 '+id+' 回队列'):'释放失败';poll()};
+$('release').onclick=()=>{if($('jid').value.trim())window.relJob($('jid').value.trim())};
 $('claim').onclick=async()=>{const r=await post('/jobs/claim',{node_id:$('node').value.trim(),kind:'remote'});$('claimres').textContent=r.job?('已领取 '+r.job.id):r.skippedOversized?('有任务('+r.skippedOversized.id+')超容量 '+r.skippedOversized.estK+'K>'+r.skippedOversized.maxK+'K'):'暂无可领任务';if(r.job){$('jid').value=r.job.id;$('out').placeholder='任务内容：'+String(r.job.payload).slice(0,200)}};
 $('submit').onclick=async()=>{const r=await post('/jobs/'+encodeURIComponent($('jid').value.trim())+'/submit',{node_id:$('node').value.trim(),output_content:$('out').value});$('subres').textContent=r.ok?'已提交 '+r.job.status:'失败：'+(r.error||'')};
 </script></body></html>
