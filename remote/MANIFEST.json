@@ -1,6 +1,6 @@
 {
   "name": "agentpool-remote-kit",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "purpose": "他机(朋友的 Agent)自助部署包：本地 HTML 控制台 + 零依赖 Worker，无需 clone 仓库（亦可直接访问中枢托管的 /console）",
   "baseRaw": "https://raw.githubusercontent.com/Austinzhtan/agentpool/main/remote/",
   "files": [
