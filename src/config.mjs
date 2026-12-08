@@ -10,7 +10,7 @@ export const DB_PATH = path.join(DATA_DIR, 'agentpool.db');
 export const BUNDLE_DIR = path.resolve(process.env.BUNDLE_DIR || path.join(ROOT_DIR, '.agentpool'));
 
 export const APP_NAME = 'agentpool';
-export const APP_VERSION = '0.8.5';
+export const APP_VERSION = '0.8.6';
 export const PROJECT_NAME = process.env.PROJECT_NAME || path.basename(ROOT_DIR);
 
 export const PORT = Number(process.env.PORT || 4320);
