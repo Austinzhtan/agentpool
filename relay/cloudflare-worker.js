@@ -14,6 +14,15 @@ function extractToken(request, url) {
   return (url.searchParams.get('token') || '').trim();
 }
 
+async function verifyHmacSha256(key, msg, hex) {
+  if (!key || !hex) return false;
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(String(key)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, enc.encode(msg));
+  const expected = Array.from(new Uint8Array(sig)).map((x) => x.toString(16).padStart(2, '0')).join('');
+  return expected === String(hex).trim().toLowerCase();
+}
+
 const LEASE_TIMEOUT_MS = 300000;
 function reclaimExpiredLeases(jobs, nowMs, nowIso) {
   let changed = false;
@@ -95,12 +104,18 @@ export class RoomDO {
     }
     if (request.method === 'POST' && sub === '/jobs') {
       const b = await request.json();
+      const id = b.id || 'job-' + Date.now();
+      const checkpointId = b.checkpoint_id || `CP-${Math.floor(1000 + Math.random() * 9000)}`;
       const rawPayload = b.payload || b.content || '';
+      const hmac = String(b.input_hmac || '').trim();
+      if (data.token && hmac && !(await verifyHmacSha256(data.token, `${id}|${checkpointId}|${rawPayload}`, hmac))) {
+        return json({ ok: false, error: 'input_hmac 签名校验失败' }, 403);
+      }
       const job = {
-        id: b.id || 'job-' + Date.now(), title: String(b.title || '跨机协作任务'),
+        id, title: String(b.title || '跨机协作任务'),
         targetKind: b.target_kind || 'remote', targetNodeId: b.target_node_id || null,
-        fromNode: b.from_node || '本机主控', checkpointId: b.checkpoint_id || `CP-${Math.floor(1000 + Math.random() * 9000)}`,
-        inputSha256: b.input_sha256 || '', inputHmac: String(b.input_hmac || ''),
+        fromNode: b.from_node || '本机主控', checkpointId,
+        inputSha256: b.input_sha256 || '', inputHmac: hmac, hmacVerified: Boolean(data.token && hmac),
         payload: rawPayload, estK: Math.max(1, Math.ceil(String(rawPayload).length / 4000)),
         encrypted: Boolean(b.encrypted),
         status: 'open', leaseHolder: null, outputSha256: null, outputContent: null, outputPreview: null, createdAt: now, updatedAt: now,
@@ -144,8 +159,11 @@ export class RoomDO {
     if (request.method === 'POST' && mSub) {
       const job = data.jobs.find((j) => j.id === decodeURIComponent(mSub[1]));
       if (!job) return json({ ok: false, error: '任务不存在' }, 404);
+      if (job.status === 'completed' || job.status === 'verified') return json({ ok: false, error: '任务已完成，禁止重复提交' }, 409);
       const b = await request.json();
-      const out = String(b.output_content || '');
+      if (job.leaseHolder && b.node_id && job.leaseHolder !== b.node_id) return json({ ok: false, error: '该任务已被其他节点领用' }, 403);
+      const out = String(b.output_content ?? '');
+      if (!out.trim()) return json({ ok: false, error: 'output_content 不能为空' }, 400);
       const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(out));
       const sha = Array.from(new Uint8Array(buf)).map((x) => x.toString(16).padStart(2, '0')).join('');
       job.status = 'completed'; job.outputSha256 = sha; job.outputContent = out; job.outputPreview = out.slice(0, 240); job.updatedAt = now;
