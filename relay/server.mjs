@@ -41,6 +41,12 @@ function extractToken(req, url) {
   return String(url.searchParams.get('token') || '').trim();
 }
 
+function verifyHmacSha256(key, msg, hex) {
+  if (!key || !hex) return false;
+  const expected = crypto.createHmac('sha256', String(key)).update(msg).digest('hex');
+  return expected === String(hex).trim().toLowerCase();
+}
+
 function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -148,17 +154,25 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && sub === '/jobs') {
       const b = await readBody(req);
+      const id = b.id || 'job-' + Date.now();
+      const checkpointId = b.checkpoint_id || `CP-${Math.floor(1000 + Math.random() * 9000)}`;
+      const rawPayload = b.payload || b.content || '';
+      const hmac = String(b.input_hmac || '').trim();
+      if (room.token && hmac && !verifyHmacSha256(room.token, `${id}|${checkpointId}|${rawPayload}`, hmac)) {
+        return sendJson(res, 403, { ok: false, error: 'input_hmac 签名校验失败' });
+      }
       const job = {
-        id: b.id || 'job-' + Date.now(),
+        id,
         title: String(b.title || '跨机协作任务'),
         targetKind: b.target_kind || 'remote',
         targetNodeId: b.target_node_id || null,
         fromNode: b.from_node || '本机主控',
-        checkpointId: b.checkpoint_id || `CP-${Math.floor(1000 + Math.random() * 9000)}`,
+        checkpointId,
         inputSha256: b.input_sha256 || '',
-        inputHmac: String(b.input_hmac || ''),
-        payload: b.payload || b.content || '',
-        estK: Math.max(1, Math.ceil(String(b.payload || b.content || '').length / 4000)),
+        inputHmac: hmac,
+        hmacVerified: Boolean(room.token && hmac),
+        payload: rawPayload,
+        estK: Math.max(1, Math.ceil(String(rawPayload).length / 4000)),
         encrypted: Boolean(b.encrypted),
         status: 'open',
         leaseHolder: null,
@@ -212,8 +226,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && mSub) {
       const job = room.jobs.find((j) => j.id === decodeURIComponent(mSub[1]));
       if (!job) return sendJson(res, 404, { ok: false, error: '任务不存在' });
+      if (job.status === 'completed' || job.status === 'verified') {
+        return sendJson(res, 409, { ok: false, error: '任务已完成，禁止重复提交' });
+      }
       const b = await readBody(req);
-      const out = String(b.output_content || '');
+      if (job.leaseHolder && b.node_id && job.leaseHolder !== b.node_id) {
+        return sendJson(res, 403, { ok: false, error: '该任务已被其他节点领用' });
+      }
+      const out = String(b.output_content ?? '');
+      if (!out.trim()) {
+        return sendJson(res, 400, { ok: false, error: 'output_content 不能为空' });
+      }
       const sha = crypto.createHash('sha256').update(out).digest('hex');
       job.status = 'completed';
       job.outputSha256 = sha;
