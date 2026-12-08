@@ -4,7 +4,22 @@ import fs from 'node:fs';
 
 const PORT = Number(process.env.PORT || 4330);
 const HOST = process.env.HOST || '0.0.0.0';
+const LEASE_TIMEOUT_MS = Number(process.env.LEASE_TIMEOUT_MS || 300000);
 const rooms = new Map();
+
+function reclaimExpiredLeases(jobs, nowMs, nowIso) {
+  let changed = false;
+  for (const j of jobs) {
+    if (j.status === 'claimed' && nowMs - Date.parse(j.claimedAt || j.updatedAt) >= LEASE_TIMEOUT_MS) {
+      j.status = 'open';
+      j.leaseHolder = null;
+      j.claimedAt = null;
+      j.updatedAt = nowIso;
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -69,10 +84,12 @@ const server = http.createServer(async (req, res) => {
     if (room.token && reqToken !== room.token) {
       return sendJson(res, 401, { ok: false, error: '无效或缺失房间令牌 (X-Room-Token)' });
     }
-    const now = new Date().toISOString();
-    const cutoff = Date.now() - 90000;
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const cutoff = nowMs - 90000;
 
     if (req.method === 'GET' && sub === '/overview') {
+      reclaimExpiredLeases(room.jobs, nowMs, now);
       const remoteNodes = Array.from(room.nodes.values()).map((n) => ({
         ...n,
         status: Date.parse(n.lastSeen) >= cutoff ? 'online' : (n.mode === 'ondemand' ? 'ondemand' : 'offline'),
@@ -157,6 +174,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && sub === '/jobs/claim') {
+      reclaimExpiredLeases(room.jobs, nowMs, now);
       const b = await readBody(req);
       const nodeId = b.node_id;
       if (!nodeId) return sendJson(res, 400, { ok: false, error: '缺少 node_id' });
@@ -174,8 +192,20 @@ const server = http.createServer(async (req, res) => {
       if (!match) return sendJson(res, 200, oversized ? { ok: true, job: null, skippedOversized: oversized } : { ok: true, job: null });
       match.status = 'claimed';
       match.leaseHolder = nodeId;
+      match.claimedAt = now;
       match.updatedAt = now;
       return sendJson(res, 200, { ok: true, job: match });
+    }
+
+    const mRel = sub.match(/^\/jobs\/([^/]+)\/release$/);
+    if (req.method === 'POST' && mRel) {
+      const job = room.jobs.find((j) => j.id === decodeURIComponent(mRel[1]));
+      if (!job) return sendJson(res, 404, { ok: false, error: '任务不存在' });
+      job.status = 'open';
+      job.leaseHolder = null;
+      job.claimedAt = null;
+      job.updatedAt = now;
+      return sendJson(res, 200, { ok: true, job });
     }
 
     const mSub = sub.match(/^\/jobs\/([^/]+)\/submit$/);
