@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.6 — 服务端防白卷/防冒领/HMAC 验签与文档同步
+- **Relay 服务端 `input_hmac` 验签 (`relay/server.mjs`、`relay/cloudflare-worker.js`)**：房间启用令牌后，派单携带 `input_hmac` 时服务端强制校验 `HMAC-SHA256`，失败返回 `403`。
+- **防白卷、防冒领与防重复提交 (`POST /jobs/:id/submit`)**：禁止提交空/纯空白结果（`400`）；禁止非 `leaseHolder` 节点冒领提交（`403`）；已完成任务禁止重复覆盖（`409`）。
+- **本机严格验收 (`src/relayClient.mjs`)**：移除 `!j.outputSha256 || !j.outputContent` 放行漏洞，强制要求非空正文且 `SHA-256` 匹配才可置为 `done`。
+- **文档同步 (`README.md`)**：更新至 `v0.8.6`，移除失效的 `/join.html` 说明，补充 Relay `/console` 与 `remote/worker.mjs` 说明。
+
 ## v0.8.5 — 无人值守自动执行、租约超时回收与结果回流对话框
 - **解决僵尸任务 Bug**：Relay 新增 `LEASE_TIMEOUT_MS`（默认 5 分钟）租约超时自动回收为 `open`，并新增 `POST /jobs/:id/release` 释放接口；`remote/console.html` 增加「释放回队列」与行内「释放」按钮（`relay/server.mjs`、`relay/cloudflare-worker.js`、`remote/console.html`）。
 - **无人值守自动执行闭环 (`remote/worker.mjs`)**：新增 `--exec "<命令>"`（支持 `claude -p` / `codex exec` / `gemini -p` / 任意脚本）与 `--api-url`（OpenAI 兼容接口），实现自动领单 → 验签 → 调用 AI 执行 → 自动正则脱敏 → 自动 `submit` 回传；执行失败自动释放任务回队列。
