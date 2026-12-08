@@ -126,9 +126,11 @@ export async function syncRelayOnce() {
       if ((j.status === 'completed' || j.status === 'verified') && j.checkpointId) {
         const task = db.prepare('SELECT id, status, blob_sha256, events_json, feedback_summary FROM tasks WHERE checkpoint_id = ?').get(j.checkpointId);
         if (task && task.status !== 'done') {
-          const shaOk = !j.outputSha256 || !j.outputContent || crypto.createHash('sha256').update(String(j.outputContent)).digest('hex') === j.outputSha256;
+          const rawOut = String(j.outputContent || '');
+          const shaOk = rawOut.trim().length > 0 && Boolean(j.outputSha256) && crypto.createHash('sha256').update(rawOut).digest('hex') === j.outputSha256;
           if (!shaOk) continue;
           const outText = j.encrypted && s.relaySecret ? decryptText(j.outputContent, s.relaySecret) : (j.outputContent || j.outputPreview || '');
+          if (!String(outText).trim()) continue;
           const fb = `✓ Relay 自动验收通过 (${j.checkpointId})：${String(outText).slice(0, 120)}`;
           const events = JSON.parse(task.events_json || '[]');
           events.push({ time: new Date().toTimeString().slice(0, 8), actor: j.leaseHolder || 'Relay他机', message: `已通过 Relay 回传产物 (SHA-256: ${String(j.outputSha256 || '').slice(0, 12)})` });
